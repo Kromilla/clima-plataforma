@@ -6,6 +6,7 @@ Wants=network-online.target
 [Service]
 User=ubuntu
 WorkingDirectory=/home/ubuntu/clima-plataforma
+Environment="PYTHONUTF8=1"
 ExecStart=/home/ubuntu/clima-plataforma/.venv/bin/python collector.py
 Restart=always
 RestartSec=10

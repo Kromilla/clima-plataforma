@@ -54,7 +54,8 @@ tres servicios con systemd; y configura nginx. Al terminar imprime la URL.
 Opcional — historial para el predictor (necesita el `.env` ya creado):
 
 ```bash
-.venv/bin/python backfill.py --dias 730
+.venv/bin/python backfill.py --dias 730         # ciudad por defecto
+.venv/bin/python backfill.py --todas --dias 730 # las 14 ciudades
 ```
 
 Abre **http://TU_IP_PUBLICA** 🎉
@@ -95,5 +96,5 @@ Certbot edita nginx y renueva el certificado solo.
   hay que migrar a Postgres como sí haría falta en un PaaS efímero.
 - **"No carga la página":** casi siempre es el puerto 80 sin abrir en la Security
   List de Oracle (paso 1.3). El firewall del sistema ya lo abre `setup.sh`.
-- **Bot y Telegram:** correrlo en la nube evita los cortes intermitentes de
-  Telegram que se veían desde una conexión doméstica.
+- **Bot y alertas:** `climabot-collector` evalúa y envía las alertas proactivas con histéresis (`notificador.py`). `climabot-bot` corre con `BOT_ALERTAS=0` para responder comandos sin duplicar alertas, evitando además los cortes de conexión doméstica.
+- **Swap en micro VMs:** `setup.sh` crea un `/swapfile` de 2 GB si la VM tiene menos de 1.8 GB de RAM (como `VM.Standard.E2.1.Micro`) para que `npm run build` no falle por falta de memoria.

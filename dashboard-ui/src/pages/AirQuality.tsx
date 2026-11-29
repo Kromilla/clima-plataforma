@@ -1,30 +1,21 @@
-import {
-  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Area, AreaChart,
-} from 'recharts';
 import { Wind, Thermometer } from 'lucide-react';
-import { useMemo } from 'react';
 import {
   fetchActual, fetchHistorial, FUENTE_AIRE, FUENTE_CLIMA,
-  type Lectura, type LecturasActuales,
+  type IcaPm25, type Lectura, type LecturasActuales,
 } from '../api';
 import { useLugar } from '../LugarContext';
 import { useFetch } from '../useFetch';
-import { useColoresGrafica } from '../useTema';
 import MetricCard from '../components/MetricCard';
 import AvisoBackend from '../components/AvisoBackend';
 import PageHeader from '../components/PageHeader';
+import TrendChartCard from '../components/TrendChartCard';
 
-/**
- * Escala PM2.5 — misma que usa alerts.py en el backend.
- * MIRROR: alerts.py::_NIVELES_PM25 / nivel_pm25(). Si se cambian los umbrales
- * aquí, actualizarlos también allá (y viceversa).
- */
-function nivelPm25(v: number): { texto: string; clase: string } {
-  if (v < 12) return { texto: 'Buena', clase: 'badge-good' };
-  if (v < 35.4) return { texto: 'Moderada', clase: 'badge-warn' };
-  if (v < 55.4) return { texto: 'Dañina (sensibles)', clase: 'badge-warn' };
-  if (v < 150.4) return { texto: 'Dañina', clase: 'badge-bad' };
-  return { texto: 'Muy dañina', clase: 'badge-bad' };
+function badgeIca(ica: IcaPm25): { texto: string; clase: string } {
+  const clase =
+    ica.semaforo === 'verde' ? 'badge-good' :
+    ica.semaforo === 'amarillo' || ica.semaforo === 'naranja' ? 'badge-warn' :
+    'badge-bad';
+  return { texto: ica.categoria, clase };
 }
 
 interface Datos {
@@ -34,7 +25,6 @@ interface Datos {
 
 export default function AirQuality() {
   const { lugarId, lugares } = useLugar();
-  const c = useColoresGrafica();
 
   const { datos, error, cargando, recargar, intentos } = useFetch<Datos>(
     async () => {
@@ -51,15 +41,7 @@ export default function AirQuality() {
   const aire = datos?.actual[FUENTE_AIRE] ?? null;
   const clima = datos?.actual[FUENTE_CLIMA] ?? null;
   const nombreLugar = lugares.find((l) => l.id === lugarId)?.nombre ?? '';
-
-  const datosGrafica = useMemo(
-    () =>
-      (datos?.historial ?? []).map((h) => ({
-        hora: new Date(h.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        pm25: h.valor,
-      })),
-    [datos?.historial],
-  );
+  const totalLecturas = datos?.historial?.length || 24;
 
   return (
     <div>
@@ -78,7 +60,7 @@ export default function AirQuality() {
           colorIcono="bg-emerald-500/15"
           lectura={aire}
           unidadFallback="µg/m³"
-          badge={aire ? nivelPm25(aire.valor) : null}
+          badge={aire?.ica ? badgeIca(aire.ica) : null}
           cargando={cargando && !datos}
         />
         <MetricCard
@@ -91,56 +73,32 @@ export default function AirQuality() {
         />
       </div>
 
-      <div className="card card-pad mt-4 sm:mt-6">
-        <h2 className="mb-6 text-base font-semibold text-heading">
-          Tendencia PM2.5 · últimas {datosGrafica.length || 24} lecturas
-        </h2>
-        <div className="h-72 w-full sm:h-80">
-          {datosGrafica.length > 1 ? (
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={datosGrafica} margin={{ top: 4, right: 8, left: -12, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="gradAire" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#10b981" stopOpacity={0.35} />
-                    <stop offset="100%" stopColor="#10b981" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={c.rejilla} />
-                <XAxis dataKey="hora" axisLine={false} tickLine={false}
-                  tick={{ fill: c.eje, fontSize: 12 }} dy={8} minTickGap={24} />
-                <YAxis axisLine={false} tickLine={false}
-                  tick={{ fill: c.eje, fontSize: 12 }} width={52} unit=" µg/m³" />
-                <Tooltip
-                  contentStyle={{
-                    background: c.tooltipBg, border: `1px solid ${c.tooltipBorde}`,
-                    borderRadius: 12, color: c.tooltipTexto, fontSize: 13,
-                  }}
-                  labelStyle={{ color: c.tooltipTexto }}
-                  formatter={(v) => [`${Number(v).toFixed(1)} µg/m³`, 'PM2.5']}
-                />
-                <Area type="monotone" dataKey="pm25" stroke="#10b981" strokeWidth={2.5}
-                  fill="url(#gradAire)" activeDot={{ r: 5 }} />
-              </AreaChart>
-            </ResponsiveContainer>
-          ) : (
-            <div className="flex h-full flex-col items-center justify-center px-6 text-center text-muted">
-              {cargando && !datos ? (
-                <div className="skeleton h-40 w-full max-w-lg" />
-              ) : error ? (
-                'Sin conexión con el backend.'
-              ) : (
-                <>
-                  <p>Todavía no hay suficiente historial para graficar.</p>
-                  <p className="mt-2 text-sm">
-                    Se acumula con el recolector corriendo:{' '}
-                    <code className="rounded bg-surface-soft px-1.5 py-0.5">python collector.py</code>
-                  </p>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
+      {aire?.ica && (
+        <p className="mt-4 text-sm leading-relaxed text-body">
+          <span className="font-medium text-heading">ICA {aire.ica.valor}.</span>{' '}
+          {aire.ica.poblacion_general}{' '}
+          <span className="text-muted">{aire.ica.nota}</span>
+        </p>
+      )}
+
+      <TrendChartCard
+        titulo={`Tendencia PM2.5 · últimas ${totalLecturas} lecturas`}
+        fuente={FUENTE_AIRE}
+        lugarId={lugarId}
+        historial={datos?.historial}
+        cargando={cargando}
+        error={error}
+        color="#10b981"
+        gradientId="gradAire"
+        etiquetaTooltip="PM2.5"
+        unidad="µg/m³"
+        unidadEjeY=" µg/m³"
+        anchoEjeY={52}
+        margenIzq={-12}
+        minTickGap={24}
+        tituloCsv="Descargar historial de calidad del aire en CSV"
+        textoSinDatos="Se acumula con el recolector corriendo:"
+      />
     </div>
   );
 }

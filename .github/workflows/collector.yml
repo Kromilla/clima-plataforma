@@ -40,10 +40,9 @@ jobs:
           FIRMS_MAP_KEY: ${{ secrets.FIRMS_MAP_KEY }}
           PYTHONUTF8: '1'
         run: |
-          # Hasta que se configuren los Secrets, sale en verde sin hacer nada
-          # (evita fallos ruidosos programados antes de terminar el despliegue).
+          # Sin esta URL el job no recolecta. Salir en verde escondía el fallo.
           if [ -z "$DATABASE_URL" ]; then
-            echo "::notice::Falta el secret DATABASE_URL. Configúralo en Settings → Secrets → Actions. Omitiendo."
-            exit 0
+            echo "::error::Falta el secret DATABASE_URL. Configúralo en Settings → Secrets → Actions."
+            exit 1
           fi
           python collector.py --una-vez

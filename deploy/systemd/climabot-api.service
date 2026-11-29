@@ -6,6 +6,7 @@ Wants=network-online.target
 [Service]
 User=ubuntu
 WorkingDirectory=/home/ubuntu/clima-plataforma
+Environment="PYTHONUTF8=1"
 # Escucha solo en localhost: nginx es quien expone el puerto 80 al mundo.
 ExecStart=/home/ubuntu/clima-plataforma/.venv/bin/python -m uvicorn api:app --host 127.0.0.1 --port 8000
 Restart=always

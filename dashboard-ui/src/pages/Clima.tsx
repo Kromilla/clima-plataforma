@@ -26,10 +26,21 @@ function condicion(codigo: number | undefined, esDia: boolean): { Icono: LucideI
   return { Icono: CloudLightning, texto: 'Tormenta' };
 }
 
-/** Grados → rumbo de la brújula. */
-function rumbo(deg: number | undefined): string {
-  if (deg == null) return '';
-  return ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'][Math.round(deg / 45) % 8];
+const RUMBOS = [
+  { corto: 'N', nombre: 'Norte' },
+  { corto: 'NE', nombre: 'Noreste' },
+  { corto: 'E', nombre: 'Este' },
+  { corto: 'SE', nombre: 'Sureste' },
+  { corto: 'S', nombre: 'Sur' },
+  { corto: 'SO', nombre: 'Suroeste' },
+  { corto: 'O', nombre: 'Oeste' },
+  { corto: 'NO', nombre: 'Noroeste' },
+];
+
+/** Grados → rumbo y nombre cardinal de la brújula. */
+function rumbo(deg: number | undefined): { corto: string; nombre: string } {
+  if (deg == null) return { corto: '', nombre: '' };
+  return RUMBOS[Math.round(deg / 45) % 8];
 }
 
 export default function Clima() {
@@ -81,8 +92,14 @@ export default function Clima() {
 
   // Solo se muestran los tiles con dato: el respaldo del collector trae temp+
   // humedad, no viento/lluvia/presión, y un "0 km/h" inventado engañaría.
+  const dir = rumbo(c?.viento_dir);
   const tiles = c && c.disponible ? [
-    c.viento_kmh != null && { Icono: Wind, etiqueta: 'Viento', valor: `${c.viento_kmh.toFixed(0)} km/h ${rumbo(c.viento_dir)}`, sub: c.rachas_kmh != null ? `rachas ${c.rachas_kmh.toFixed(0)} km/h` : '' },
+    c.viento_kmh != null && {
+      Icono: Wind,
+      etiqueta: 'Viento',
+      valor: `${c.viento_kmh.toFixed(0)} km/h ${dir.corto}`,
+      sub: dir.nombre ? `desde el ${dir.nombre}` : (c.rachas_kmh != null ? `rachas ${c.rachas_kmh.toFixed(0)} km/h` : ''),
+    },
     c.humedad != null && { Icono: Droplets, etiqueta: 'Humedad', valor: `${c.humedad}%`, sub: '' },
     c.precipitacion != null && { Icono: CloudRain, etiqueta: 'Lluvia', valor: `${c.precipitacion.toFixed(1)} mm`, sub: 'última hora' },
     c.nubosidad != null && { Icono: Cloud, etiqueta: 'Nubosidad', valor: `${c.nubosidad}%`, sub: '' },

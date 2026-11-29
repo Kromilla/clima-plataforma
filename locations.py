@@ -40,7 +40,6 @@ LUGARES = {
         "lon": lon,
         "bbox": _bbox(lat, lon),
         "zona_electricidad": "CO",
-        "fallback_openaq": cid,
     }
     for cid, nombre, lat, lon in _CIUDADES
 }

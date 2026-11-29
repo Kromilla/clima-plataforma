@@ -6,8 +6,8 @@ Usa el modelo Copernicus CAMS para PM2.5, PM10, NO2, O3.
 
 Documentación: https://air-quality-api.open-meteo.com/
 
-Esta fuente actúa como fuente primaria de PM2.5 cuando OpenAQ no tiene
-cobertura local (como en Santa Marta/Barranquilla).
+Esta es la fuente de aire registrada. OpenAQ no está en el registro: no cubre
+estas ciudades con datos recientes.
 """
 from __future__ import annotations
 
