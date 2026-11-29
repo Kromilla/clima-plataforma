@@ -1,7 +1,7 @@
 """
 sources/base.py — Contrato común para todos los adaptadores de fuentes de datos.
 
-Regla: cada fuente (openaq, openmeteo, firms…) devuelve un objeto `Lectura`.
+Regla: cada fuente activa (openmeteo, xm, firms…) devuelve un objeto `Lectura`.
 La capa superior (bot.py, dashboard.py) nunca sabe de dónde vino el dato —
 solo lee los campos de `Lectura`.
 
@@ -32,7 +32,7 @@ class Lectura:
     valor: float
     unidad: str                          # "µg/m³", "°C", "gCO₂eq/kWh", …
     metrica: str                         # "pm25", "temperatura", "intensidad_co2", …
-    fuente: str                          # "openaq", "openmeteo", "electricity_maps", …
+    fuente: str                          # "openmeteo-aire", "xm", "firms", …
 
     # ── Trazabilidad ────────────────────────────────────────────────────────
     # "local"    → sensor físico en el lugar

@@ -1,7 +1,8 @@
 """
 sources/openaq.py — Adaptador para OpenAQ API v3. NO REGISTRADO: ver más abajo.
 
-⚠️ Este adaptador no está en `sources/registry.py` y no se usa en producción.
+⚠️ Este adaptador no está en `sources/registry.py`. Ni el collector, ni la API,
+ni el bot lo consultan.
 Se conserva como referencia histórica (fue la fuente de aire original) y porque
 sus tests documentan la cascada de fallback.
 
@@ -31,8 +32,7 @@ Cascada de fallback (nunca crashea):
     2. Estación FALLBACK (Barranquilla u otra en locations.py)
     3. Último valor en CACHÉ (SQLite)
 
-Si ninguna capa funciona y no hay caché, lanza OpenAQSinDatos (caso extremo
-que bot.py captura y convierte a mensaje amigable).
+Si ninguna capa funciona y no hay caché, lanza OpenAQSinDatos.
 
 Reintentos: 3 intentos por intento, con espera creciente: 1 s, 3 s, 9 s.
 """
