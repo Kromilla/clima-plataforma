@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { MapContainer, TileLayer, CircleMarker, Popup, Rectangle } from 'react-leaflet';
-import { Flame, KeyRound, AlertTriangle } from 'lucide-react';
+import { Flame, KeyRound, AlertTriangle, Info } from 'lucide-react';
 import 'leaflet/dist/leaflet.css';
 import { fetchIncendios, type RespuestaIncendios, type Foco } from '../api';
 import { useLugar } from '../LugarContext';
@@ -157,12 +157,20 @@ export default function Fires() {
 
           <div className="card card-pad mt-4 sm:mt-6">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-base font-semibold text-heading">Mapa</h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-base font-semibold text-heading">Mapa</h2>
+                <span
+                  title="FRP (Fire Radiative Power): potencia radiativa instantánea emitida por el fuego en Megavatios (MW)"
+                  className="inline-flex items-center gap-1 rounded-md bg-line/40 px-2 py-0.5 text-[11px] font-medium text-muted cursor-help"
+                >
+                  <Info className="h-3 w-3" /> FRP en Megavatios (MW)
+                </span>
+              </div>
               <div className="flex items-center gap-4 text-xs text-muted">
                 {[
-                  { c: '#f59e0b', t: '< 10 MW' },
-                  { c: '#ea580c', t: '10-50 MW' },
-                  { c: '#dc2626', t: '> 50 MW' },
+                  { c: '#f59e0b', t: '< 10 MW (Baja / Agrícola)' },
+                  { c: '#ea580c', t: '10-50 MW (Moderada)' },
+                  { c: '#dc2626', t: '> 50 MW (Alta)' },
                 ].map((l) => (
                   <span key={l.t} className="flex items-center gap-1.5">
                     <span className="h-3 w-3 rounded-full" style={{ backgroundColor: l.c }} />{l.t}
@@ -191,12 +199,30 @@ export default function Fires() {
                         fillOpacity: f.confianza === 'baja' ? 0.25 : 0.6, weight: 1,
                       }}>
                       <Popup>
-                        <div className="space-y-0.5 text-sm">
-                          <p className="font-semibold">Foco de calor</p>
-                          <p>Intensidad: {f.frp.toFixed(1)} MW</p>
-                          <p>Confianza: {f.confianza}</p>
-                          <p>Distancia: {f.distancia_km.toFixed(1)} km</p>
-                          <p>{new Date(f.ts).toLocaleString()}</p>
+                        <div className="space-y-1.5 text-xs">
+                          <div className="flex items-center justify-between gap-3 border-b border-line pb-1">
+                            <span className="font-semibold text-heading">Foco de calor</span>
+                            <span className="rounded bg-line/50 px-1.5 py-0.5 text-[10px] font-medium text-muted">
+                              {f.satelite || 'VIIRS'}
+                            </span>
+                          </div>
+                          <div>
+                            <p className="text-muted">Potencia térmica (FRP):</p>
+                            <p className="text-sm font-bold text-heading">
+                              {f.frp.toFixed(1)} MW
+                              <span className="ml-1 text-[11px] font-normal text-muted">
+                                {f.frp >= 50 ? '(Alta)' : f.frp >= 10 ? '(Moderada)' : '(Baja / Agrícola)'}
+                              </span>
+                            </p>
+                            <p className="text-[10px] text-muted italic">Energía radiada emitida por el fuego</p>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1 pt-0.5 text-muted">
+                            <p>Confianza: <strong className="capitalize text-heading">{f.confianza}</strong></p>
+                            <p>Distancia: <strong className="text-heading">{f.distancia_km.toFixed(1)} km</strong></p>
+                          </div>
+                          <p className="text-[10px] text-muted pt-1 border-t border-line/40">
+                            {new Date(f.ts).toLocaleString()}
+                          </p>
                         </div>
                       </Popup>
                     </CircleMarker>
@@ -212,9 +238,7 @@ export default function Fires() {
             )}
 
             <p className="mt-4 text-xs leading-relaxed text-muted">
-              Detecciones satelitales de NASA FIRMS (VIIRS S-NPP + NOAA-20/21, 375 m). Un foco es una anomalía
-              térmica: puede ser un incendio, una quema agrícola controlada o una fuente industrial.
-              No confirma un incendio en tierra.
+              Detecciones satelitales de NASA FIRMS (VIIRS S-NPP + NOAA-20/21, 375 m). La potencia radiativa (<strong>FRP</strong>, en <strong>Megavatios · MW</strong>) mide la tasa de energía térmica liberada instantáneamente por la combustión: &lt; 10 MW corresponde a quemas agrícolas o focos incipientes, 10–50 MW a incendios moderados y &gt; 50 MW a incendios de gran escala. Un foco es una anomalía térmica observada desde órbita y no confirma un incendio descontrolado en tierra.
             </p>
           </div>
         </>
