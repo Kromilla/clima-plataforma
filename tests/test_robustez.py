@@ -699,3 +699,95 @@ def test_el_arranque_suelta_el_indice_redundante_heredado(tmp_path):
             "SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_lecturas_lookup'"
         ).fetchone()
     assert sobra is None, "el índice redundante debió eliminarse"
+
+
+# ── Pool Postgres, backfill modelo y lectura segura de .env ───────────────────
+
+def test_storage_pool_postgres_reusa_y_descarta_rotas(monkeypatch):
+    import sys
+    import types
+
+    creadas = []
+
+    class _ConFalsa:
+        def __init__(self):
+            self.closed = False
+            self.broken = False
+
+        def close(self):
+            self.closed = True
+
+        def commit(self):
+            pass
+
+        def rollback(self):
+            pass
+
+    def _connect_falsa(*_args, **_kwargs):
+        c = _ConFalsa()
+        creadas.append(c)
+        return c
+
+    fake_psycopg = types.ModuleType("psycopg")
+    fake_psycopg.connect = _connect_falsa
+    fake_rows = types.ModuleType("psycopg.rows")
+    fake_rows.dict_row = object()
+    monkeypatch.setitem(sys.modules, "psycopg", fake_psycopg)
+    monkeypatch.setitem(sys.modules, "psycopg.rows", fake_rows)
+
+    dsn = "postgresql://test-pool-unit"
+    storage.cerrar_pools()
+    try:
+        c1 = storage._obtener_pg_con(dsn)
+        storage._devolver_pg_con(dsn, c1)
+        c2 = storage._obtener_pg_con(dsn)
+        assert c2 is c1, "debe reutilizar la conexión sana del pool"
+
+        c2.broken = True
+        storage._devolver_pg_con(dsn, c2)
+        assert c2.closed is True, "una conexión rota no debe volver al pool"
+
+        c3 = storage._obtener_pg_con(dsn)
+        assert c3 is not c2 and len(creadas) == 2
+        storage._devolver_pg_con(dsn, c3)
+    finally:
+        storage.cerrar_pools()
+
+    assert all(c.closed for c in creadas)
+
+
+def test_backfill_etiqueta_era5_como_modelo(monkeypatch, tmp_path):
+    import backfill
+
+    db = str(tmp_path / "bf.db")
+    storage.inicializar_bd(db)
+    monkeypatch.setattr(storage, "_db_path", lambda: db)
+
+    datos = {
+        "hourly": {
+            "time": ["2026-01-01T00:00", "2026-01-01T01:00"],
+            "temperature_2m": [28.0, 27.5],
+            "relative_humidity_2m": [75.0, 78.0],
+        }
+    }
+    nuevas, _ = backfill.guardar_historico(datos, "santa-marta")
+    assert nuevas == 4
+    lecs = storage.historial("openmeteo-clima", "santa-marta", "temperatura", 10, db)
+    assert all(lec.procedencia == "modelo" for lec in lecs)
+
+
+def test_cargar_dotenv_tolera_oserror(monkeypatch, tmp_path):
+    import builtins
+    import config
+
+    env_falso = tmp_path / ".env"
+    env_falso.write_text("X=1\n", encoding="utf-8")
+    open_real = builtins.open
+
+    def open_con_fallo(archivo, *args, **kwargs):
+        if Path(archivo) == env_falso:
+            raise OSError(22, "Invalid argument")
+        return open_real(archivo, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", open_con_fallo)
+    config.cargar_dotenv(env_falso)  # no debe propagar OSError
