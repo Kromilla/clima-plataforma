@@ -1,24 +1,26 @@
 """
-bot.py — Bot de Telegram en modo polling, para correr local.
+bot.py — Bot de Telegram en modo polling, para correr local (o en Oracle VM).
 
 Los comandos viven en telegram_handlers (compartidos con el webhook de api.py).
-En producción (Render) el bot corre por webhook, no con este archivo.
+En Render el bot corre por webhook, no con este archivo.
 
-Comandos: /start, /estado, /umbral N, /ayuda.
+Si `BOT_ALERTAS=0` (ej. cuando `collector.py` ya corre en paralelo y dispara
+`notificador.py`), el bot solo responde comandos sin repetir chequeos de alerta.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
+import os
 import time
 
-from telegram.constants import ParseMode
 from telegram.error import NetworkError
 from telegram.ext import Application, ContextTypes
 
 import logging_setup
+import notificador
 import storage
 import telegram_handlers
-from alerts import revisar_alerta
 from config import cfg
 from locations import DEFAULT_LUGAR
 
@@ -29,30 +31,25 @@ logger = logging.getLogger(__name__)
 storage.inicializar_bd()
 
 
+def _chequear_alertas_sync(chat_id: str) -> None:
+    """Refresca el aire de la ciudad del chat y delega en `notificador` (con histéresis)."""
+    lugar_id = notificador.lugar_para_chat(chat_id)
+    telegram_handlers.obtener_aire(lugar_id)
+    notificador.revisar_y_notificar(lugar_id, chat_id)
+    notificador.revisar_y_notificar_incendio(lugar_id, chat_id)
+
+
 async def revisar_y_alertar(context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Job del JobQueue: revisa el aire y alerta si supera el umbral."""
+    """Job del JobQueue: evalúa alertas de aire e incendios usando `notificador`."""
     chat_id = cfg.TELEGRAM_CHAT_ID
     try:
-        umbral = telegram_handlers.umbral_para_chat(chat_id)
-        lectura = telegram_handlers.obtener_aire(DEFAULT_LUGAR)
-        if lectura is None:
-            logger.warning("Chequeo de alertas: sin lectura disponible")
-            return
-
-        mensaje = revisar_alerta(lectura.valor, umbral)
-        if mensaje:
-            await context.bot.send_message(
-                chat_id=chat_id, text=mensaje, parse_mode=ParseMode.MARKDOWN,
-            )
-            logger.info("Alerta enviada: PM2.5=%.1f (umbral %.1f)", lectura.valor, umbral)
-        else:
-            logger.info("Sin alerta: PM2.5=%.1f bajo el umbral %.1f", lectura.valor, umbral)
+        await asyncio.to_thread(_chequear_alertas_sync, chat_id)
     except Exception as exc:  # noqa: BLE001 — el job nunca debe morir
         logger.exception("Error en chequeo de alertas: %s", exc)
 
 
 def main() -> None:
-    logger.info("Iniciando ClimaBot (polling) — ciudad: %s", DEFAULT_LUGAR)
+    logger.info("Iniciando ClimaBot (polling) — default: %s", DEFAULT_LUGAR)
 
     app = (
         Application.builder()
@@ -70,7 +67,10 @@ def main() -> None:
 
     telegram_handlers.registrar(app)
 
-    if app.job_queue is None:
+    alertas_activas = os.environ.get("BOT_ALERTAS", "1").strip().lower() not in ("0", "false", "no")
+    if not alertas_activas:
+        logger.info("Alertas en bot.py desactivadas (BOT_ALERTAS=0); solo responde comandos.")
+    elif app.job_queue is None:
         logger.error(
             "JobQueue no disponible — sin alertas automáticas. "
             'Instala: pip install "python-telegram-bot[job-queue]"'
