@@ -5,9 +5,10 @@ import {
   MapPin, LocateFixed, Loader2, Radio, Waves,
   type LucideIcon,
 } from 'lucide-react';
-import { fetchClimaActual, fetchClimaPorCoords, fetchNombreUbicacion, type ClimaActual } from '../api';
+import { fetchClimaActual, fetchClimaPorCoords, type ClimaActual } from '../api';
 import { useLugar } from '../LugarContext';
 import { useFetch } from '../useFetch';
+import { useGeolocalizacion } from '../useGeolocalizacion';
 import AvisoBackend from '../components/AvisoBackend';
 import PageHeader from '../components/PageHeader';
 
@@ -37,61 +38,44 @@ const RUMBOS = [
   { corto: 'NO', nombre: 'Noroeste' },
 ];
 
-/** Grados → rumbo y nombre cardinal de la brújula. */
 function rumbo(deg: number | undefined): { corto: string; nombre: string } {
   if (deg == null) return { corto: '', nombre: '' };
   return RUMBOS[Math.round(deg / 45) % 8];
 }
 
 export default function Clima() {
-  const { lugarId, lugares } = useLugar();
-
-  // Modo GPS: cuando el usuario da permiso, se consulta su punto exacto en vez
-  // de la ciudad del selector. `null` = seguimos la ciudad elegida.
-  const [coords, setCoords] = useState<{ lat: number; lon: number } | null>(null);
-  const [nombreGps, setNombreGps] = useState<string>('');
-  const [gpsCargando, setGpsCargando] = useState(false);
-  const [gpsError, setGpsError] = useState<string | null>(null);
+  const { lugarId, lugares, setLugarId } = useLugar();
+  const gps = useGeolocalizacion();
+  const [modoGps, setModoGps] = useState(false);
 
   const { datos: c, error, cargando, recargar, intentos } = useFetch<ClimaActual>(
-    () => (coords ? fetchClimaPorCoords(coords.lat, coords.lon) : fetchClimaActual(lugarId!)),
-    [coords?.lat, coords?.lon, lugarId],
-    { activo: coords != null || !!lugarId, intervaloMs: 2 * 60_000 },
+    () =>
+      modoGps && gps.coords
+        ? fetchClimaPorCoords(gps.coords.lat, gps.coords.lon)
+        : fetchClimaActual(lugarId!),
+    [modoGps, gps.coords?.lat, gps.coords?.lon, lugarId],
+    { activo: (modoGps && !!gps.coords) || !!lugarId, intervaloMs: 2 * 60_000 },
   );
 
-  function ubicarme() {
-    if (!('geolocation' in navigator)) {
-      setGpsError('Tu navegador no permite geolocalización.');
-      return;
-    }
-    setGpsCargando(true);
-    setGpsError(null);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const { latitude, longitude } = pos.coords;
-        setCoords({ lat: latitude, lon: longitude });
-        setNombreGps('');
-        fetchNombreUbicacion(latitude, longitude).then(setNombreGps);
-        setGpsCargando(false);
-      },
-      (err) => {
-        setGpsError(
-          err.code === err.PERMISSION_DENIED
-            ? 'Permiso de ubicación denegado. Elige una ciudad arriba.'
-            : 'No pudimos obtener tu ubicación.',
-        );
-        setGpsCargando(false);
-      },
-      { enableHighAccuracy: false, timeout: 10_000, maximumAge: 300_000 },
-    );
+  async function ubicarme() {
+    const cercano = await gps.ubicarme();
+    if (!cercano) return;
+    setModoGps(true);
+    // Fija la capital monitoreada: aire, bot e incendios usan la misma ciudad.
+    setLugarId(cercano.id);
+  }
+
+  function volverCiudad() {
+    setModoGps(false);
+    gps.limpiar();
   }
 
   const nombreCiudad = lugares.find((l) => l.id === lugarId)?.nombre ?? '';
-  const nombreLugar = coords ? (nombreGps || 'Tu ubicación') : nombreCiudad;
+  const nombreLugar = modoGps
+    ? (gps.etiqueta || c?.lugar_cercano_nombre || 'Tu ubicación')
+    : nombreCiudad;
   const { Icono, texto } = condicion(c?.codigo, c?.es_dia ?? true);
 
-  // Solo se muestran los tiles con dato: el respaldo del collector trae temp+
-  // humedad, no viento/lluvia/presión, y un "0 km/h" inventado engañaría.
   const dir = rumbo(c?.viento_dir);
   const tiles = c && c.disponible ? [
     c.viento_kmh != null && {
@@ -106,25 +90,32 @@ export default function Clima() {
     c.presion != null && { Icono: Gauge, etiqueta: 'Presión', valor: `${c.presion.toFixed(0)} hPa`, sub: '' },
   ].filter(Boolean) as { Icono: LucideIcon; etiqueta: string; valor: string; sub: string }[] : [];
 
+  const cercanoKm = gps.cercano?.distancia_km ?? c?.lugar_cercano_km;
+  const cercanoNombre =
+    gps.cercano?.nombre.split(',')[0]
+    ?? c?.lugar_cercano_nombre?.split(',')[0];
+
   return (
     <div>
       <PageHeader titulo="Clima en tiempo real" subtitulo={nombreLugar} />
 
       <div className="mb-6 flex flex-wrap items-center gap-3">
         <button
-          onClick={ubicarme}
-          disabled={gpsCargando}
+          type="button"
+          onClick={() => void ubicarme()}
+          disabled={gps.cargando}
           className="flex min-h-[44px] items-center gap-2 rounded-xl border border-line px-4 text-sm
                      font-medium text-body transition-colors hover:bg-surface-soft disabled:opacity-60"
         >
-          {gpsCargando
+          {gps.cargando
             ? <Loader2 className="h-4 w-4 animate-spin" />
             : <LocateFixed className="h-4 w-4 text-brand" />}
-          {coords ? 'Actualizar mi ubicación' : 'Usar mi ubicación'}
+          {modoGps ? 'Actualizar mi ubicación' : 'Usar mi ubicación'}
         </button>
-        {coords && (
+        {modoGps && (
           <button
-            onClick={() => { setCoords(null); setNombreGps(''); setGpsError(null); }}
+            type="button"
+            onClick={volverCiudad}
             className="flex min-h-[44px] items-center gap-2 rounded-xl px-3 text-sm text-muted
                        transition-colors hover:text-heading"
           >
@@ -132,8 +123,6 @@ export default function Clima() {
           </button>
         )}
 
-        {/* Distintivo de procedencia: que se vea de un golpe si el número lo midió
-            un sensor o lo calculó un modelo. El proyecto no disfraza estimaciones. */}
         {c?.disponible && !c.cacheado && (
           <span
             className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${
@@ -150,8 +139,16 @@ export default function Clima() {
         )}
       </div>
 
-      {gpsError && (
-        <p className="mb-4 text-sm text-amber-600 dark:text-amber-400">{gpsError}</p>
+      {modoGps && cercanoNombre != null && cercanoKm != null && (
+        <p className="mb-4 text-sm text-body">
+          Monitoreo y alertas: <span className="font-medium text-heading">{cercanoNombre}</span>
+          {cercanoKm >= 1 ? ` · a ${cercanoKm.toFixed(0)} km` : ''}.
+          Clima en vivo del punto GPS.
+        </p>
+      )}
+
+      {(gps.error) && (
+        <p className="mb-4 text-sm text-amber-600 dark:text-amber-400">{gps.error}</p>
       )}
 
       {error && (
@@ -204,7 +201,8 @@ export default function Clima() {
             {c.cacheado ? (
               <>
                 El clima en vivo está saturado (Open-Meteo limita las consultas). Mostramos el
-                último dato del monitor{c.antiguedad_min != null && `, hace ${c.antiguedad_min} min`}.
+                último dato del monitor{c.antiguedad_min != null && `, hace ${c.antiguedad_min} min`}
+                {modoGps && cercanoNombre ? ` (${cercanoNombre})` : ''}.
                 Reintenta en un minuto para ver las condiciones completas.
               </>
             ) : (

@@ -176,7 +176,18 @@ def test_endpoint_gps_valido(monkeypatch):
     d = resp.json()
     assert d["disponible"] is True
     assert d["etiqueta"] == "Tu ubicación"
+    assert d["lugar_id"] == "gps"
     assert d["temperatura"] == 27.0
+    assert d["lugar_cercano_id"] == "bogota"
+    assert "lugar_cercano_km" in d
+
+
+def test_endpoint_lugar_cercano():
+    resp = _cliente().get("/api/lugares/cercano?lat=11.24&lon=-74.20")
+    assert resp.status_code == 200
+    d = resp.json()
+    assert d["id"] == "santa-marta"
+    assert d["distancia_km"] < 5
 
 
 def test_endpoint_gps_fuera_de_rango():
@@ -217,7 +228,7 @@ def test_endpoint_respaldo_cuando_openmeteo_falla(monkeypatch):
 
 
 def test_endpoint_gps_sin_respaldo_devuelve_no_disponible(monkeypatch):
-    """Un punto GPS sin historial y con el vivo caído → disponible: false."""
+    """GPS + vivo caído + sin caché de capital cercana → disponible: false."""
     _sin_metar(monkeypatch)
     import api
 
@@ -225,8 +236,36 @@ def test_endpoint_gps_sin_respaldo_devuelve_no_disponible(monkeypatch):
         raise api.openmeteo_clima.ClimaActualError("429 simulado")
 
     monkeypatch.setattr(api.openmeteo_clima, "condiciones_actuales", _falla)
+    monkeypatch.setattr(api.storage, "ultimo_valor", lambda *a, **k: None)
     resp = _cliente().get("/api/clima/ahora?lat=4.6&lon=-74.08")
     assert resp.status_code == 200
     d = resp.json()
     assert d["disponible"] is False
     assert "mensaje" in d
+
+
+def test_endpoint_gps_usa_respaldo_de_ciudad_cercana(monkeypatch):
+    """Si el vivo GPS falla, se usa caché de la capital más cercana."""
+    _sin_metar(monkeypatch)
+    import api
+
+    def _falla(_lugar):
+        raise api.openmeteo_clima.ClimaActualError("429 simulado")
+
+    monkeypatch.setattr(api.openmeteo_clima, "condiciones_actuales", _falla)
+
+    def _ultimo(fuente, lugar_id, metrica):
+        if lugar_id != "bogota":
+            return None
+        if metrica == "temperatura":
+            return _lectura("temperatura", 18.0, 20)
+        return _lectura("humedad", 60.0, 20)
+
+    monkeypatch.setattr(api.storage, "ultimo_valor", _ultimo)
+    resp = _cliente().get("/api/clima/ahora?lat=4.6&lon=-74.08")
+    assert resp.status_code == 200
+    d = resp.json()
+    assert d["disponible"] is True
+    assert d["cacheado"] is True
+    assert d["temperatura"] == 18.0
+    assert d["lugar_cercano_id"] == "bogota"

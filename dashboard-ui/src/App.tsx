@@ -4,6 +4,7 @@ import {
   Wind, Zap, Flame, ThermometerSun, Moon, Sun, Menu, X, CloudSun, Leaf, HelpCircle, Send,
 } from 'lucide-react';
 import SelectorCiudad from './components/SelectorCiudad';
+import BotonGps from './components/BotonGps';
 // Cada página en su propio chunk: Leaflet (mapa) y Recharts (gráficas) no cargan
 // hasta que se visita su pestaña, aligerando el bundle inicial.
 const AirQuality = lazy(() => import('./pages/AirQuality'));
@@ -214,6 +215,7 @@ function Layout({ children }: { children: ReactNode }) {
             <SemaforoFuentes />
           </div>
           <div className="flex-1 sm:hidden" />
+          <BotonGps />
           <BotonTema />
         </header>
 

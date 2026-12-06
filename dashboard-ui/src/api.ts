@@ -101,6 +101,17 @@ export function fetchLugares() {
   return getJSON<{ default: string; lugares: Lugar[] }>('/api/lugares');
 }
 
+export interface LugarCercano extends Lugar {
+  distancia_km: number;
+}
+
+/** Capital monitoreada más cercana a un punto GPS. */
+export function fetchLugarCercano(lat: number, lon: number) {
+  return getJSON<LugarCercano>(
+    `/api/lugares/cercano?lat=${encodeURIComponent(String(lat))}&lon=${encodeURIComponent(String(lon))}`,
+  );
+}
+
 export function fetchActual(lugarId: string) {
   return getJSON<LecturasActuales>(
     `/api/clima/actual?lugar_id=${encodeURIComponent(lugarId)}`,
@@ -154,6 +165,7 @@ export interface ClimaActual {
   disponible: boolean;
   mensaje?: string;
   etiqueta?: string;
+  lugar_id?: string;
   /** true = dato del collector (respaldo), no en vivo; trae menos campos. */
   cacheado?: boolean;
   antiguedad_min?: number;
@@ -175,6 +187,10 @@ export interface ClimaActual {
   viento_dir?: number;
   presion?: number;
   es_dia?: boolean;
+  /** Solo con GPS: capital monitoreada más cercana. */
+  lugar_cercano_id?: string;
+  lugar_cercano_km?: number;
+  lugar_cercano_nombre?: string;
 }
 
 export function fetchClimaActual(lugarId: string) {
@@ -192,8 +208,20 @@ export function fetchClimaPorCoords(lat: number, lon: number) {
  * backend, así no gasta la cuota de la IP de Render. Devuelve '' si falla.
  */
 export async function fetchNombreUbicacion(lat: number, lon: number): Promise<string> {
-  // Se redondea a ~1 km (2 decimales) antes de mandar el punto al tercero:
-  // basta para resolver la ciudad y no expone la ubicación exacta del usuario.
+  // 1) Capital monitoreada más cercana (siempre disponible vía nuestra API).
+  // 2) BigDataCloud en el navegador (etiqueta más fina), si responde.
+  let fallback = '';
+  try {
+    const cercano = await fetchLugarCercano(lat, lon);
+    const corto = cercano.nombre.split(',')[0];
+    fallback =
+      cercano.distancia_km < 1
+        ? cercano.nombre
+        : `${corto} (~${cercano.distancia_km.toFixed(0)} km)`;
+  } catch {
+    // sin backend aún
+  }
+
   const latAprox = lat.toFixed(2);
   const lonAprox = lon.toFixed(2);
   try {
@@ -201,12 +229,13 @@ export async function fetchNombreUbicacion(lat: number, lon: number): Promise<st
       `https://api.bigdatacloud.net/data/reverse-geocode-client` +
         `?latitude=${latAprox}&longitude=${lonAprox}&localityLanguage=es`,
     );
-    if (!res.ok) return '';
+    if (!res.ok) return fallback;
     const d = await res.json();
     const ciudad = d.city || d.locality || d.principalSubdivision || '';
-    return [ciudad, d.countryName].filter(Boolean).join(', ');
+    const fino = [ciudad, d.countryName].filter(Boolean).join(', ');
+    return fino || fallback;
   } catch {
-    return '';
+    return fallback;
   }
 }
 
