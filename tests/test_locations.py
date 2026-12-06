@@ -5,9 +5,14 @@ from locations import DEFAULT_LUGAR, LUGARES, REGIONES, ciudades_de_region
 from telegram_handlers import resolver_lugar
 
 
-def test_hay_al_menos_25_ciudades():
-    assert len(LUGARES) >= 25
+def test_todas_las_capitales_departamentales():
+    assert len(LUGARES) == 32
     assert DEFAULT_LUGAR in LUGARES
+    for cid in (
+        "leticia", "mitu", "inirida", "puerto-carreno",
+        "san-andres", "mocoa", "san-jose-del-guaviare",
+    ):
+        assert cid in LUGARES
 
 
 def test_regiones_cubren_todas_las_ciudades():
@@ -21,6 +26,7 @@ def test_ciudades_nuevas_resolubles():
     for cid in (
         "armenia", "neiva", "popayan", "valledupar", "sincelejo",
         "tunja", "riohacha", "quibdo", "yopal", "florencia", "arauca",
+        "leticia", "mitu", "san-andres", "mocoa",
     ):
         assert cid in LUGARES
         assert resolver_lugar(cid) == cid

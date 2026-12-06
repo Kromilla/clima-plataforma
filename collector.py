@@ -30,6 +30,9 @@ from sources.registry import FUENTES
 
 logger = logging.getLogger("collector")
 
+# Pausa entre ciudades: amortigua ráfagas a Open-Meteo con 32 capitales.
+_PAUSA_ENTRE_LUGARES_SEG = 0.12
+
 
 def _notificar() -> None:
     """Dispara las alertas proactivas tras una pasada. Nunca frena al collector."""
@@ -84,7 +87,9 @@ def recolectar_una_vez() -> dict[str, str]:
     # dos métricas distintas en el futuro, ambas deberían recolectarse.
     nacionales_hechas: set[tuple[str, str]] = set()
 
-    for lugar_id in LUGARES:
+    for i, lugar_id in enumerate(LUGARES):
+        if i > 0 and _PAUSA_ENTRE_LUGARES_SEG > 0:
+            time.sleep(_PAUSA_ENTRE_LUGARES_SEG)
         lugar = _lugar_con_id(lugar_id)
 
         for fuente in FUENTES:

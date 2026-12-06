@@ -62,6 +62,7 @@ class EstacionMetar:
 #   pasto        SKPS  ciudad 2546 m / estación 1798 m (748 m)
 #   armenia      SKAR  ciudad ~1550 m / estación ~1220 m (~330 m)
 #   tunja        sin aeropuerto cercano representativo
+#   mocoa        aeropuerto útil lejos (Villa Garzón)
 # Esas siguen con el modelo, que sí evalúa el punto exacto de la ciudad.
 #
 # Medellín usa SKMD (Olaya Herrera, dentro de la ciudad), no SKRG (Rionegro):
@@ -87,6 +88,14 @@ ESTACIONES: dict[str, EstacionMetar] = {
     "yopal":         EstacionMetar("SKYP", "Aeropuerto El Alcaraván", 340, 350, 3.0),
     "florencia":     EstacionMetar("SKFL", "Aeropuerto Gustavo Artunduaga", 245, 242, 3.0),
     "arauca":        EstacionMetar("SKUC", "Aeropuerto Santiago Pérez Quiroz", 128, 125, 2.5),
+    "leticia":       EstacionMetar("SKLT", "Aeropuerto Alfredo Vásquez Cobo", 84, 96, 2.0),
+    "mitu":          EstacionMetar("SKMU", "Aeropuerto Fabio Alberto León Bentley", 180, 183, 1.5),
+    "inirida":       EstacionMetar("SKPD", "Aeropuerto César Gaviria Trujillo", 125, 100, 3.0),
+    "puerto-carreno": EstacionMetar("SKPC", "Aeropuerto Germán Olano", 51, 51, 2.0),
+    "san-andres":    EstacionMetar("SKSP", "Aeropuerto Gustavo Rojas Pinilla", 6, 6, 3.0),
+    "san-jose-del-guaviare": EstacionMetar(
+        "SKSV", "Aeropuerto Jorge Enrique González", 184, 185, 2.0,
+    ),
 }
 
 
