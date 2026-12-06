@@ -1,8 +1,9 @@
 import { lazy, Suspense, useState, useEffect, type ReactNode } from 'react';
 import { BrowserRouter, Routes, Route, NavLink, useLocation } from 'react-router-dom';
 import {
-  Wind, Zap, Flame, ThermometerSun, Moon, Sun, Menu, X, MapPin, CloudSun, Leaf, HelpCircle, Send,
+  Wind, Zap, Flame, ThermometerSun, Moon, Sun, Menu, X, CloudSun, Leaf, HelpCircle, Send,
 } from 'lucide-react';
+import SelectorCiudad from './components/SelectorCiudad';
 // Cada página en su propio chunk: Leaflet (mapa) y Recharts (gráficas) no cargan
 // hasta que se visita su pestaña, aligerando el bundle inicial.
 const AirQuality = lazy(() => import('./pages/AirQuality'));
@@ -59,27 +60,6 @@ function Marca() {
         <div className="text-[11px] font-medium text-muted">{ciudad}</div>
       </div>
     </div>
-  );
-}
-
-/** Selector de ciudad. Se oculta si solo hay una (no estorba). */
-function SelectorLugar() {
-  const { lugarId, lugares, setLugarId } = useLugar();
-  if (lugares.length <= 1) return null;
-  return (
-    <label className="flex items-center gap-2">
-      <MapPin className="h-[18px] w-[18px] flex-shrink-0 text-muted" />
-      <select
-        value={lugarId ?? ''}
-        onChange={(e) => setLugarId(e.target.value)}
-        className="field min-h-[44px] max-w-[190px] cursor-pointer py-1.5"
-        aria-label="Ciudad"
-      >
-        {lugares.map((l) => (
-          <option key={l.id} value={l.id}>{l.nombre.split(',')[0]}</option>
-        ))}
-      </select>
-    </label>
   );
 }
 
@@ -229,7 +209,7 @@ function Layout({ children }: { children: ReactNode }) {
             <Menu className="h-5 w-5" />
           </button>
           {/* Incendios trae su propio selector (incluye "Colombia"); evita duplicar. */}
-          {pathname !== '/incendios' && <SelectorLugar />}
+          {pathname !== '/incendios' && <SelectorCiudad />}
           <div className="hidden min-w-0 flex-1 sm:block">
             <SemaforoFuentes />
           </div>

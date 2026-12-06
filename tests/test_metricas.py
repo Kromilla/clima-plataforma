@@ -57,6 +57,109 @@ def test_handler_aire_registrado():
                 comandos.update(handler.commands)
     assert "aire" in comandos
     assert "hoy" in comandos
+    assert "semanal" in comandos
+    assert "silencio" in comandos
+    assert "activar" in comandos
+
+
+def test_silencio_bloquea_alerta(monkeypatch, tmp_path):
+    import notificador
+    import storage as st
+    from sources.base import Lectura
+    from telegram_handlers import alertas_silenciadas
+
+    db = str(tmp_path / "sil.db")
+    st.inicializar_bd(db)
+    monkeypatch.setattr(st, "_db_path", lambda: db)
+
+    chat = "777"
+    ahora = datetime.now(timezone.utc)
+    st.guardar_config(f"ciudad:{chat}", "bogota")
+    st.guardar_config(
+        f"silencio:hasta:{chat}",
+        (ahora + timedelta(hours=12)).isoformat(),
+    )
+    assert alertas_silenciadas(chat, ahora) is True
+
+    lectura = Lectura(
+        fuente="openmeteo-aire",
+        lugar_id="bogota",
+        metrica="pm25",
+        valor=90.0,
+        unidad="µg/m³",
+        procedencia="modelo",
+        estacion_nombre="",
+        ts=ahora,
+    )
+    monkeypatch.setattr(st, "ultimo_valor", lambda *a, **k: lectura)
+    enviados: list[str] = []
+    accion = notificador.revisar_y_notificar(
+        "bogota", chat, enviar=lambda t, c: enviados.append(c) or True, ahora=ahora,
+    )
+    assert accion == "silencio"
+    assert enviados == []
+
+
+def test_cmd_silencio_y_activar(monkeypatch, tmp_path):
+    import storage as st
+    from telegram_handlers import alertas_silenciadas, cmd_activar, cmd_silencio
+
+    db = str(tmp_path / "sil_cmd.db")
+    st.inicializar_bd(db)
+    monkeypatch.setattr(st, "_db_path", lambda: db)
+
+    update = MagicMock()
+    update.effective_chat.id = 12
+    update.message.reply_text = AsyncMock()
+    context = MagicMock()
+    context.args = ["48"]
+
+    asyncio.run(cmd_silencio(update, context))
+    assert alertas_silenciadas("12") is True
+
+    asyncio.run(cmd_activar(update, context))
+    assert alertas_silenciadas("12") is False
+
+
+def test_callback_region_muestra_ciudades(monkeypatch, tmp_path):
+    import storage as st
+    from telegram_handlers import callback_navegacion_ciudad
+
+    db = str(tmp_path / "reg.db")
+    st.inicializar_bd(db)
+    monkeypatch.setattr(st, "_db_path", lambda: db)
+
+    query = MagicMock()
+    query.data = "region:caribe"
+    query.answer = AsyncMock()
+    query.edit_message_text = AsyncMock()
+    update = MagicMock()
+    update.callback_query = query
+    context = MagicMock()
+
+    asyncio.run(callback_navegacion_ciudad(update, context))
+    msg = query.edit_message_text.await_args[0][0]
+    assert "Caribe" in msg
+    assert query.edit_message_text.await_args.kwargs.get("reply_markup") is not None
+
+
+def test_cmd_semanal_sin_historial(monkeypatch, tmp_path):
+    import storage as st
+    from telegram_handlers import cmd_semanal
+
+    db = str(tmp_path / "sem.db")
+    st.inicializar_bd(db)
+    monkeypatch.setattr(st, "_db_path", lambda: db)
+    st.guardar_config("ciudad:33", "bogota")
+
+    update = MagicMock()
+    update.effective_chat.id = 33
+    update.message.reply_text = AsyncMock()
+    update.message.reply_chat_action = AsyncMock()
+    context = MagicMock()
+
+    asyncio.run(cmd_semanal(update, context))
+    assert "Semanal" in update.message.reply_text.await_args[0][0]
 
 
 def test_summary_metrics_requiere_token(client, monkeypatch):

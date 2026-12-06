@@ -191,6 +191,12 @@ def revisar_y_notificar(
     nombre = _nombre_lugar(lugar_id)
     ahora = ahora or datetime.now(timezone.utc)
 
+    from telegram_handlers import alertas_silenciadas  # noqa: PLC0415
+
+    if alertas_silenciadas(chat_id, ahora):
+        logger.info("Alertas (%s): chat %s en silencio", lugar_id, chat_id)
+        return "silencio"
+
     lectura = storage.ultimo_valor(FUENTE_AIRE, lugar_id, METRICA_AIRE)
     if lectura is None:
         logger.info("Alertas (%s): sin lectura de aire, nada que evaluar", lugar_id)
@@ -285,6 +291,11 @@ def revisar_y_notificar_incendio(
     nombre = _nombre_lugar(lugar_id)
     ahora = ahora or datetime.now(timezone.utc)
 
+    from telegram_handlers import alertas_silenciadas  # noqa: PLC0415
+
+    if alertas_silenciadas(chat_id, ahora):
+        return "silencio"
+
     if focos is None:
         focos = _obtener_focos(lugar_id)
     if focos is None:
@@ -342,8 +353,12 @@ def revisar_recordatorio_activacion(
     """
     ahora = ahora or datetime.now(timezone.utc)
     enviados = 0
+    from telegram_handlers import alertas_silenciadas  # noqa: PLC0415
+
     for chat_id in chats_con_ciudad_configurada():
         if storage.obtener_config(f"recordatorio:soft:{chat_id}") == "1":
+            continue
+        if alertas_silenciadas(chat_id, ahora):
             continue
 
         try:
