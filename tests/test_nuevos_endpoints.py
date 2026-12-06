@@ -24,6 +24,33 @@ def client():
     return TestClient(app)
 
 
+# ── Bot público (CTA) ─────────────────────────────────────────────────────────
+
+def test_api_bot_con_username_explicito(monkeypatch, client):
+    import api
+
+    monkeypatch.setenv("TELEGRAM_BOT_USERNAME", "ClimaBotDemo")
+    api._resolver_bot_publico()
+    res = client.get("/api/bot")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["disponible"] is True
+    assert data["username"] == "ClimaBotDemo"
+    assert data["url"] == "https://t.me/ClimaBotDemo"
+
+
+def test_api_bot_sin_username_queda_indisponible(monkeypatch, client):
+    import api
+
+    monkeypatch.delenv("TELEGRAM_BOT_USERNAME", raising=False)
+    # Token de test: _resolver_bot_publico no llama a la red.
+    api._BOT_PUBLICO = {"disponible": False, "username": None, "url": None}
+    api._resolver_bot_publico()
+    res = client.get("/api/bot")
+    assert res.status_code == 200
+    assert res.json()["disponible"] is False
+
+
 # ── Tests Quiz Endpoints ──────────────────────────────────────────────────────
 
 def test_api_quiz_preguntas(client):

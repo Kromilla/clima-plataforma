@@ -7,6 +7,7 @@ import { useLugar } from '../LugarContext';
 import { useFetch } from '../useFetch';
 import MetricCard from '../components/MetricCard';
 import AvisoBackend from '../components/AvisoBackend';
+import HeroBot from '../components/HeroBot';
 import PageHeader from '../components/PageHeader';
 import TrendChartCard from '../components/TrendChartCard';
 
@@ -45,7 +46,11 @@ export default function AirQuality() {
 
   return (
     <div>
-      <PageHeader titulo="Aire y Clima" subtitulo={nombreLugar || '…'} />
+      <HeroBot />
+
+      <div id="datos-aire">
+        <PageHeader titulo="Aire y Clima" subtitulo={nombreLugar || '…'} />
+      </div>
 
       {error && (
         <div className="mb-6">
