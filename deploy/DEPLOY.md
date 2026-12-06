@@ -44,6 +44,7 @@ Ya creado. Solo necesitas la cadena de conexión:
    | `TELEGRAM_CHAT_ID` | tu chat id |
    | `TELEGRAM_BOT_USERNAME` | *(recomendado)* username del bot sin `@` — alimenta el CTA del dashboard (`GET /api/bot`) |
    | `METRICS_ADMIN_TOKEN` | *(opcional)* secreto para `GET /api/metrics/summary` (embudo CTA / starts) |
+   | `DASHBOARD_URL` | *(opcional)* URL del front en Vercel — comando `/web` y digests |
    | `FIRMS_MAP_KEY` | *(opcional)* clave de NASA FIRMS |
 5. **Apply** → Render construye y despliega.
 6. Cuando termine, copia la URL de la API: algo como

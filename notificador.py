@@ -420,3 +420,39 @@ def revisar_alertas_todos_los_chats(
         lugar_id = lugar_para_chat(chat_id)
         revisar_y_notificar(lugar_id, chat_id, enviar=enviar, ahora=ahora)
         revisar_y_notificar_incendio(lugar_id, chat_id, enviar=enviar, ahora=ahora)
+
+
+def revisar_digest_semanal(
+    *,
+    enviar=enviar_telegram,
+    ahora: datetime | None = None,
+) -> int:
+    """
+    Domingo 12–18 UTC: un digest por chat con ciudad (si no está en silencio).
+    Idempotente por semana ISO (`digest:semana:{chat_id}`).
+    """
+    ahora = ahora or datetime.now(timezone.utc)
+    if ahora.weekday() != 6 or not (12 <= ahora.hour < 18):
+        return 0
+
+    from telegram_handlers import (  # noqa: PLC0415
+        alertas_silenciadas,
+        texto_digest_semanal,
+    )
+
+    semana_clave = ahora.strftime("%G-W%V")
+    enviados = 0
+    for chat_id in chats_con_ciudad_configurada():
+        if alertas_silenciadas(chat_id, ahora):
+            continue
+        if storage.obtener_config(f"digest:semana:{chat_id}") == semana_clave:
+            continue
+        lugar_id = lugar_para_chat(chat_id)
+        texto = texto_digest_semanal(lugar_id, chat_id)
+        if enviar(texto, chat_id):
+            storage.guardar_config(f"digest:semana:{chat_id}", semana_clave)
+            enviados += 1
+
+    if enviados:
+        logger.info("Digests semanales enviados: %d (semana %s)", enviados, semana_clave)
+    return enviados

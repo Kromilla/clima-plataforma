@@ -13,6 +13,7 @@ import asyncio
 import json
 import logging
 import unicodedata
+import os
 from datetime import datetime, timedelta, timezone
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
@@ -159,6 +160,7 @@ def _texto_comandos() -> str:
         "• `/estado` o `/aire` — Ver la situación ahora\n"
         "• `/hoy` — Resumen de aire e incendios\n"
         "• `/semanal` — Resumen de la última semana\n"
+        "• `/web` — Abrir el dashboard de tu ciudad\n"
         "• `/ciudad` — Cambiar ciudad (región o nombre)\n"
         "• `/umbral N` — Umbral de alerta (ej. `/umbral 35`)\n"
         "• `/silencio [h]` — Pausar alertas (default 24 h)\n"
@@ -166,6 +168,16 @@ def _texto_comandos() -> str:
         "• `/historial [n]` — Últimas alertas\n"
         "• `/ayuda` — Más información"
     )
+
+
+def url_dashboard(lugar_id: str | None = None) -> str:
+    """Link al front (Vercel) con `?ciudad=` para deep link."""
+    base = os.environ.get(
+        "DASHBOARD_URL", "https://clima-plataforma.vercel.app",
+    ).strip().rstrip("/")
+    if lugar_id and lugar_id in LUGARES:
+        return f"{base}/?ciudad={lugar_id}"
+    return base + "/"
 
 
 def alertas_silenciadas(chat_id: str, ahora: datetime | None = None) -> bool:
@@ -183,7 +195,7 @@ def alertas_silenciadas(chat_id: str, ahora: datetime | None = None) -> bool:
     return ahora < hasta
 
 
-def _texto_digest_semanal(lugar_id: str, chat_id: str) -> str:
+def texto_digest_semanal(lugar_id: str, chat_id: str) -> str:
     """Resumen de ~7 días a partir del historial en caché."""
     nombre = LUGARES[lugar_id]["nombre"]
     umbral = umbral_para_chat(chat_id)
@@ -220,8 +232,15 @@ def _texto_digest_semanal(lugar_id: str, chat_id: str) -> str:
         except ValueError:
             continue
     lineas.append(f"Alertas enviadas (7 d): *{recientes}*")
-    lineas.append("\n`/hoy` para el dato de ahora · `/silencio` para pausar avisos.")
+    lineas.append(
+        f"\n`/hoy` ahora · `/web` dashboard · `/silencio` pausar avisos.\n"
+        f"{url_dashboard(lugar_id)}"
+    )
     return "\n".join(lineas)
+
+
+# Alias interno (tests / código previo).
+_texto_digest_semanal = texto_digest_semanal
 
 
 def _marcar_onboarding_ciudad(chat_id: str) -> None:
@@ -660,8 +679,38 @@ async def cmd_semanal(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         return
     lugar_id = await asyncio.to_thread(lugar_para_chat, chat_id)
     await update.message.reply_chat_action(action="typing")
-    texto = await asyncio.to_thread(_texto_digest_semanal, lugar_id, chat_id)
+    texto = await asyncio.to_thread(texto_digest_semanal, lugar_id, chat_id)
     await update.message.reply_text(texto, parse_mode=ParseMode.MARKDOWN)
+
+
+async def cmd_web(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Link al dashboard con la ciudad del chat (o la pedida)."""
+    chat_id = str(update.effective_chat.id)
+    if context.args:
+        lugar_id = resolver_lugar(" ".join(context.args))
+        if lugar_id is None:
+            await update.message.reply_text(
+                "❌ Ciudad no encontrada. Usa `/web` o `/web bogota`.",
+                parse_mode=ParseMode.MARKDOWN,
+            )
+            return
+    elif await asyncio.to_thread(ciudad_configurada, chat_id):
+        lugar_id = await asyncio.to_thread(lugar_para_chat, chat_id)
+    else:
+        lugar_id = None
+
+    url = url_dashboard(lugar_id)
+    if lugar_id:
+        nombre = LUGARES[lugar_id]["nombre"]
+        await update.message.reply_text(
+            f"🌐 Dashboard — *{nombre}*\n{url}",
+            parse_mode=ParseMode.MARKDOWN,
+        )
+    else:
+        await update.message.reply_text(
+            f"🌐 Dashboard ClimaBot\n{url}\n\n"
+            "Elige ciudad con `/ciudad` para un link directo.",
+        )
 
 
 async def cmd_silencio(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -739,6 +788,7 @@ async def configurar_menu_comandos(app: Application) -> None:
             BotCommand("start", "Iniciar y elegir ciudad"),
             BotCommand("hoy", "Resumen aire e incendios"),
             BotCommand("semanal", "Resumen de la semana"),
+            BotCommand("web", "Abrir dashboard"),
             BotCommand("estado", "Calidad del aire ahora"),
             BotCommand("aire", "Igual que /estado"),
             BotCommand("ciudad", "Cambiar ciudad"),
@@ -759,6 +809,7 @@ def registrar(app: Application) -> None:
     app.add_handler(CommandHandler("aire", cmd_estado))
     app.add_handler(CommandHandler("hoy", cmd_hoy))
     app.add_handler(CommandHandler("semanal", cmd_semanal))
+    app.add_handler(CommandHandler("web", cmd_web))
     app.add_handler(CommandHandler("umbral", cmd_umbral))
     app.add_handler(CommandHandler("silencio", cmd_silencio))
     app.add_handler(CommandHandler("activar", cmd_activar))

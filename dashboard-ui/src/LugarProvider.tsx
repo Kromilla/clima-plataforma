@@ -1,12 +1,12 @@
 /**
  * LugarProvider.tsx — Resuelve los lugares desde /api/lugares y maneja el activo.
  *
- * Antes se pedía una sola vez: si el backend no estaba listo en ese instante,
- * `lugarId` quedaba null para siempre y TODAS las pestañas se quedaban muertas
- * aunque la API volviera. Ahora reintenta con espera creciente (useFetch).
+ * Prioridad de la ciudad activa:
+ *   1. `?ciudad=` en la URL (deep link desde Telegram `/web`)
+ *   2. localStorage
+ *   3. default del backend
  *
- * La ciudad activa se guarda en localStorage para que la elección persista entre
- * visitas. Si la guardada ya no existe (o no hay), cae al default del backend.
+ * Al cambiar ciudad se sincroniza `?ciudad=` con replaceState (sin recargar).
  */
 import { useEffect, useState, type ReactNode } from 'react';
 import { fetchLugares } from './api';
@@ -15,25 +15,43 @@ import { LugarCtx } from './LugarContext';
 
 const CLAVE = 'lugarId';
 
+function leerCiudadUrl(): string | null {
+  if (typeof window === 'undefined') return null;
+  return new URLSearchParams(window.location.search).get('ciudad');
+}
+
+function sincronizarUrl(ciudadId: string) {
+  if (typeof window === 'undefined') return;
+  const url = new URL(window.location.href);
+  if (url.searchParams.get('ciudad') === ciudadId) return;
+  url.searchParams.set('ciudad', ciudadId);
+  window.history.replaceState({}, '', url);
+}
+
 export function LugarProvider({ children }: { children: ReactNode }) {
-  // Los lugares casi nunca cambian: basta con reintentar si falla, sin refresco
-  // periódico una vez que se obtuvieron.
   const { datos, error, intentos, recargar } = useFetch(fetchLugares, [], {
     intervaloMs: 0,
   });
 
-  const [elegido, setElegido] = useState<string | null>(() => localStorage.getItem(CLAVE));
+  const [elegido, setElegido] = useState<string | null>(
+    () => leerCiudadUrl() ?? localStorage.getItem(CLAVE),
+  );
 
-  // Al cargar los lugares: si la elección guardada no es válida, usa el default.
   useEffect(() => {
     if (!datos) return;
     const valido = elegido && datos.lugares.some((l) => l.id === elegido);
-    if (!valido) setElegido(datos.default);
+    if (!valido) {
+      setElegido(datos.default);
+      return;
+    }
+    localStorage.setItem(CLAVE, elegido);
+    sincronizarUrl(elegido);
   }, [datos, elegido]);
 
   const setLugarId = (id: string) => {
     setElegido(id);
     localStorage.setItem(CLAVE, id);
+    sincronizarUrl(id);
   };
 
   return (

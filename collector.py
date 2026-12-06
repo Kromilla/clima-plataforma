@@ -45,6 +45,10 @@ def _notificar() -> None:
     except Exception as exc:  # noqa: BLE001
         logger.exception("Error en revisar_recordatorio_activacion: %s", exc)
     try:
+        notificador.revisar_digest_semanal()
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Error en revisar_digest_semanal: %s", exc)
+    try:
         import metricas  # noqa: PLC0415
 
         resumen = metricas.resumen()
