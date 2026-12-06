@@ -364,7 +364,7 @@ def test_telegram_cmd_start_pide_ciudad_si_no_hay_config(monkeypatch, tmp_path):
     assert ciudad_configurada("7") is False
     asyncio.run(cmd_start(update, context))
     msg = update.message.reply_text.await_args[0][0]
-    assert "Elige tu ciudad" in msg
+    assert "región" in msg.lower() or "region" in msg.lower()
     assert update.message.reply_text.await_args.kwargs.get("reply_markup") is not None
 
 

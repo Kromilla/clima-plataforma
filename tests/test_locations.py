@@ -1,13 +1,20 @@
 """Cobertura de ciudades monitoreadas."""
 from __future__ import annotations
 
-from locations import DEFAULT_LUGAR, LUGARES
+from locations import DEFAULT_LUGAR, LUGARES, REGIONES, ciudades_de_region
 from telegram_handlers import resolver_lugar
 
 
 def test_hay_al_menos_25_ciudades():
     assert len(LUGARES) >= 25
     assert DEFAULT_LUGAR in LUGARES
+
+
+def test_regiones_cubren_todas_las_ciudades():
+    cubiertas: set[str] = set()
+    for rid in REGIONES:
+        cubiertas.update(ciudades_de_region(rid))
+    assert cubiertas == set(LUGARES.keys())
 
 
 def test_ciudades_nuevas_resolubles():

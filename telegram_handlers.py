@@ -13,7 +13,7 @@ import asyncio
 import json
 import logging
 import unicodedata
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ParseMode
@@ -24,7 +24,7 @@ import metricas
 import storage
 from alerts import formato_estado, nivel_pm25
 from config import cfg
-from locations import DEFAULT_LUGAR, LUGARES
+from locations import DEFAULT_LUGAR, LUGARES, REGIONES, ciudades_de_region
 from sources.openmeteo_aire import OpenMeteoAireSinDatos
 from sources.openmeteo_aire import obtener_ultimo as openmeteo_obtener
 from sources.registry import lugar_efectivo, por_id
@@ -32,6 +32,8 @@ from sources.registry import lugar_efectivo, por_id
 logger = logging.getLogger(__name__)
 
 _CIUDAD_CALLBACK_PREFIX = "ciudad:"
+_REGION_CALLBACK_PREFIX = "region:"
+_REGIONES_MENU = "regiones:"
 
 
 def _escape_md(texto: str) -> str:
@@ -110,14 +112,14 @@ def _historial_alertas_chat(chat_id: str) -> list[dict]:
         return []
 
 
-def _teclado_ciudades() -> InlineKeyboardMarkup:
-    """Botones 2 por fila para elegir ciudad en el onboarding."""
+def _teclado_regiones() -> InlineKeyboardMarkup:
+    """Menú de regiones (25 ciudades no caben cómodas en un solo teclado)."""
     filas: list[list[InlineKeyboardButton]] = []
     fila: list[InlineKeyboardButton] = []
-    for cid, datos in LUGARES.items():
-        nombre = datos["nombre"].split(",")[0]
+    for rid, datos in REGIONES.items():
+        etiqueta = str(datos["etiqueta"])
         fila.append(
-            InlineKeyboardButton(nombre, callback_data=f"{_CIUDAD_CALLBACK_PREFIX}{cid}")
+            InlineKeyboardButton(etiqueta, callback_data=f"{_REGION_CALLBACK_PREFIX}{rid}")
         )
         if len(fila) == 2:
             filas.append(fila)
@@ -127,16 +129,99 @@ def _teclado_ciudades() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(filas)
 
 
+def _teclado_ciudades(region_id: str | None = None) -> InlineKeyboardMarkup:
+    """Ciudades de una región, o todas si no se pasa región."""
+    if region_id:
+        ids = ciudades_de_region(region_id)
+    else:
+        ids = list(LUGARES.keys())
+    filas: list[list[InlineKeyboardButton]] = []
+    fila: list[InlineKeyboardButton] = []
+    for cid in ids:
+        nombre = LUGARES[cid]["nombre"].split(",")[0]
+        fila.append(
+            InlineKeyboardButton(nombre, callback_data=f"{_CIUDAD_CALLBACK_PREFIX}{cid}")
+        )
+        if len(fila) == 2:
+            filas.append(fila)
+            fila = []
+    if fila:
+        filas.append(fila)
+    filas.append(
+        [InlineKeyboardButton("« Regiones", callback_data=_REGIONES_MENU)]
+    )
+    return InlineKeyboardMarkup(filas)
+
+
 def _texto_comandos() -> str:
     return (
         "Comandos:\n"
         "• `/estado` o `/aire` — Ver la situación ahora\n"
         "• `/hoy` — Resumen de aire e incendios\n"
-        "• `/ciudad` — Cambiar ciudad (botones o nombre)\n"
+        "• `/semanal` — Resumen de la última semana\n"
+        "• `/ciudad` — Cambiar ciudad (región o nombre)\n"
         "• `/umbral N` — Umbral de alerta (ej. `/umbral 35`)\n"
+        "• `/silencio [h]` — Pausar alertas (default 24 h)\n"
+        "• `/activar` — Reactivar alertas\n"
         "• `/historial [n]` — Últimas alertas\n"
         "• `/ayuda` — Más información"
     )
+
+
+def alertas_silenciadas(chat_id: str, ahora: datetime | None = None) -> bool:
+    """True si el chat pidió silencio y aún no venció."""
+    ahora = ahora or datetime.now(timezone.utc)
+    raw = _leer_config_seguro(f"silencio:hasta:{chat_id}")
+    if not raw:
+        return False
+    try:
+        hasta = datetime.fromisoformat(raw)
+    except ValueError:
+        return False
+    if hasta.tzinfo is None:
+        hasta = hasta.replace(tzinfo=timezone.utc)
+    return ahora < hasta
+
+
+def _texto_digest_semanal(lugar_id: str, chat_id: str) -> str:
+    """Resumen de ~7 días a partir del historial en caché."""
+    nombre = LUGARES[lugar_id]["nombre"]
+    umbral = umbral_para_chat(chat_id)
+    lecturas = storage.historial("openmeteo-aire", lugar_id, "pm25", 7 * 24)
+    if not lecturas:
+        return (
+            f"📊 *Semanal — {nombre}*\n\n"
+            "Todavía no hay historial suficiente. El recolector necesita haber corrido."
+        )
+
+    valores = [r.valor for r in lecturas]
+    promedio = sum(valores) / len(valores)
+    maximo = max(valores)
+    sobre = sum(1 for v in valores if v >= umbral)
+    etiqueta, _ = nivel_pm25(promedio)
+    resumen_ica = ica_mod.resumen_pm25(valores)
+    lineas = [
+        f"📊 *Semanal — {nombre}*\n",
+        f"Lecturas: *{len(valores)}* · PM2.5 promedio *{promedio:.1f}* µg/m³ ({etiqueta})",
+        f"Máximo: *{maximo:.1f}* µg/m³ · Sobre umbral ({umbral:.0f}): *{sobre}* veces",
+    ]
+    if resumen_ica:
+        lineas.append(f"ICA (promedio periodo): *{resumen_ica['valor']}* — {resumen_ica['categoria']}")
+    eventos = _historial_alertas_chat(chat_id)
+    semana = datetime.now(timezone.utc) - timedelta(days=7)
+    recientes = 0
+    for ev in eventos:
+        try:
+            ts = datetime.fromisoformat(str(ev.get("ts", "")))
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=timezone.utc)
+            if ts >= semana:
+                recientes += 1
+        except ValueError:
+            continue
+    lineas.append(f"Alertas enviadas (7 d): *{recientes}*")
+    lineas.append("\n`/hoy` para el dato de ahora · `/silencio` para pausar avisos.")
+    return "\n".join(lineas)
 
 
 def _marcar_onboarding_ciudad(chat_id: str) -> None:
@@ -253,12 +338,12 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             "🌤️ *¡Bienvenido a ClimaBot!*\n\n"
             "Alertas de calidad del aire e incendios para tu ciudad en Colombia. "
             "Datos abiertos; nunca fingimos que un dato viejo sea en vivo.\n\n"
-            "👉 *Elige tu ciudad* con un botón (o usa `/ciudad bogota`):"
+            "👉 Elige *región* y luego tu ciudad (o escribe `/ciudad bogota`):"
         )
         await update.message.reply_text(
             texto,
             parse_mode=ParseMode.MARKDOWN,
-            reply_markup=_teclado_ciudades(),
+            reply_markup=_teclado_regiones(),
         )
         return
 
@@ -273,20 +358,49 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text(texto, parse_mode=ParseMode.MARKDOWN)
 
 
-async def callback_elegir_ciudad(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Callback de los botones del teclado de ciudades."""
+async def callback_navegacion_ciudad(
+    update: Update, context: ContextTypes.DEFAULT_TYPE,
+) -> None:
+    """Callbacks: regiones → ciudades → elegir ciudad."""
     query = update.callback_query
     if query is None:
         return
     await query.answer()
 
     data = query.data or ""
+
+    if data == _REGIONES_MENU:
+        await query.edit_message_text(
+            "📍 Elige una región:",
+            reply_markup=_teclado_regiones(),
+        )
+        return
+
+    if data.startswith(_REGION_CALLBACK_PREFIX):
+        rid = data[len(_REGION_CALLBACK_PREFIX):]
+        if rid not in REGIONES:
+            await query.edit_message_text(
+                "❌ Región no válida. Usa `/ciudad`.",
+                reply_markup=_teclado_regiones(),
+            )
+            return
+        etiqueta = REGIONES[rid]["etiqueta"]
+        await query.edit_message_text(
+            f"📍 *{etiqueta}* — elige ciudad:",
+            parse_mode=ParseMode.MARKDOWN,
+            reply_markup=_teclado_ciudades(rid),
+        )
+        return
+
     if not data.startswith(_CIUDAD_CALLBACK_PREFIX):
         return
 
     cid = data[len(_CIUDAD_CALLBACK_PREFIX):]
     if cid not in LUGARES:
-        await query.edit_message_text("❌ Ciudad no válida. Usa `/ciudad` para ver la lista.")
+        await query.edit_message_text(
+            "❌ Ciudad no válida. Usa `/ciudad`.",
+            reply_markup=_teclado_regiones(),
+        )
         return
 
     chat_id = str(query.message.chat_id)
@@ -305,24 +419,23 @@ async def cmd_ciudad(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         prefijo = (
             f"📍 Tu ciudad actual es *{LUGARES[actual]['nombre']}* (`{actual}`).\n\n"
             if configurada
-            else "📍 Todavía no elegiste ciudad. Toca un botón o escribe `/ciudad bogota`:\n\n"
+            else "📍 Todavía no elegiste ciudad. Elige región o escribe `/ciudad bogota`:\n\n"
         )
         await update.message.reply_text(
-            prefijo + "Ciudades disponibles:",
+            prefijo + "Regiones:",
             parse_mode=ParseMode.MARKDOWN,
-            reply_markup=_teclado_ciudades(),
+            reply_markup=_teclado_regiones(),
         )
         return
 
     consulta = " ".join(context.args)
     nuevo = resolver_lugar(consulta)
     if nuevo is None:
-        disponibles = ", ".join(f"`{cid}`" for cid in LUGARES)
         await update.message.reply_text(
             f"❌ Ciudad no reconocida: `{_escape_md(consulta)}`.\n"
-            f"Disponibles: {disponibles}",
+            "Prueba el id (`bogota`) o elige región:",
             parse_mode=ParseMode.MARKDOWN,
-            reply_markup=_teclado_ciudades(),
+            reply_markup=_teclado_regiones(),
         )
         return
 
@@ -345,14 +458,14 @@ async def cmd_estado(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
             await update.message.reply_text(
                 f"❌ Ciudad no encontrada. Disponibles: {disponibles}",
                 parse_mode=ParseMode.MARKDOWN,
-                reply_markup=_teclado_ciudades(),
+                reply_markup=_teclado_regiones(),
             )
             return
     else:
         if not await asyncio.to_thread(ciudad_configurada, chat_id):
             await update.message.reply_text(
                 "📍 Primero elige tu ciudad:",
-                reply_markup=_teclado_ciudades(),
+                reply_markup=_teclado_regiones(),
             )
             return
         lugar_id = await asyncio.to_thread(lugar_para_chat, chat_id)
@@ -390,7 +503,7 @@ async def cmd_hoy(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not await asyncio.to_thread(ciudad_configurada, chat_id):
         await update.message.reply_text(
             "📍 Primero elige tu ciudad:",
-            reply_markup=_teclado_ciudades(),
+            reply_markup=_teclado_regiones(),
         )
         return
 
@@ -537,6 +650,53 @@ async def cmd_historial(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     await update.message.reply_text("\n".join(lineas), parse_mode=ParseMode.MARKDOWN)
 
 
+async def cmd_semanal(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    chat_id = str(update.effective_chat.id)
+    if not await asyncio.to_thread(ciudad_configurada, chat_id):
+        await update.message.reply_text(
+            "📍 Primero elige tu ciudad:",
+            reply_markup=_teclado_regiones(),
+        )
+        return
+    lugar_id = await asyncio.to_thread(lugar_para_chat, chat_id)
+    await update.message.reply_chat_action(action="typing")
+    texto = await asyncio.to_thread(_texto_digest_semanal, lugar_id, chat_id)
+    await update.message.reply_text(texto, parse_mode=ParseMode.MARKDOWN)
+
+
+async def cmd_silencio(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/silencio [horas] — pausa alertas (1–168 h, default 24)."""
+    chat_id = str(update.effective_chat.id)
+    horas = 24
+    if context.args:
+        try:
+            horas = int(context.args[0])
+        except ValueError:
+            await update.message.reply_text(
+                "❌ Usa un número de horas. Ejemplo: `/silencio 48`",
+                parse_mode=ParseMode.MARKDOWN,
+            )
+            return
+    horas = max(1, min(horas, 168))
+    hasta = datetime.now(timezone.utc) + timedelta(hours=horas)
+    await asyncio.to_thread(
+        storage.guardar_config, f"silencio:hasta:{chat_id}", hasta.isoformat(),
+    )
+    await update.message.reply_text(
+        f"🔇 Alertas en pausa *{horas} h* (hasta {hasta.strftime('%d/%m %H:%M')} UTC).\n"
+        "Usa `/activar` para reanudar antes.",
+        parse_mode=ParseMode.MARKDOWN,
+    )
+
+
+async def cmd_activar(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    chat_id = str(update.effective_chat.id)
+    await asyncio.to_thread(storage.guardar_config, f"silencio:hasta:{chat_id}", "")
+    await update.message.reply_text(
+        "🔔 Alertas reactivadas. Te avisamos si el aire o un incendio se ponen feos."
+    )
+
+
 async def cmd_ayuda(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     chat_id = str(update.effective_chat.id)
     configurada = await asyncio.to_thread(ciudad_configurada, chat_id)
@@ -566,6 +726,10 @@ async def cmd_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
     logger.exception("Excepción no capturada en un handler:", exc_info=context.error)
 
 
+# Alias por compatibilidad con tests antiguos.
+callback_elegir_ciudad = callback_navegacion_ciudad
+
+
 async def configurar_menu_comandos(app: Application) -> None:
     """Menú nativo de Telegram (autocompletado al escribir /)."""
     from telegram import BotCommand  # noqa: PLC0415
@@ -574,10 +738,13 @@ async def configurar_menu_comandos(app: Application) -> None:
         [
             BotCommand("start", "Iniciar y elegir ciudad"),
             BotCommand("hoy", "Resumen aire e incendios"),
+            BotCommand("semanal", "Resumen de la semana"),
             BotCommand("estado", "Calidad del aire ahora"),
             BotCommand("aire", "Igual que /estado"),
             BotCommand("ciudad", "Cambiar ciudad"),
             BotCommand("umbral", "Umbral de alerta PM2.5"),
+            BotCommand("silencio", "Pausar alertas"),
+            BotCommand("activar", "Reactivar alertas"),
             BotCommand("historial", "Últimas alertas"),
             BotCommand("ayuda", "Ayuda y fuentes"),
         ],
@@ -591,8 +758,16 @@ def registrar(app: Application) -> None:
     app.add_handler(CommandHandler("estado", cmd_estado))
     app.add_handler(CommandHandler("aire", cmd_estado))
     app.add_handler(CommandHandler("hoy", cmd_hoy))
+    app.add_handler(CommandHandler("semanal", cmd_semanal))
     app.add_handler(CommandHandler("umbral", cmd_umbral))
+    app.add_handler(CommandHandler("silencio", cmd_silencio))
+    app.add_handler(CommandHandler("activar", cmd_activar))
     app.add_handler(CommandHandler("historial", cmd_historial))
     app.add_handler(CommandHandler("ayuda", cmd_ayuda))
-    app.add_handler(CallbackQueryHandler(callback_elegir_ciudad, pattern=r"^ciudad:"))
+    app.add_handler(
+        CallbackQueryHandler(
+            callback_navegacion_ciudad,
+            pattern=r"^(ciudad:|region:|regiones:)",
+        )
+    )
     app.add_error_handler(cmd_error)

@@ -57,6 +57,44 @@ LUGARES = {
 
 DEFAULT_LUGAR = "santa-marta"
 
+# Regiones para el teclado del bot (callback `region:<id>`).
+REGIONES: dict[str, dict[str, object]] = {
+    "caribe": {
+        "etiqueta": "Caribe",
+        "ciudades": (
+            "santa-marta", "barranquilla", "cartagena", "monteria",
+            "valledupar", "sincelejo", "riohacha",
+        ),
+    },
+    "andina": {
+        "etiqueta": "Andina",
+        "ciudades": (
+            "bogota", "medellin", "cali", "cucuta", "bucaramanga",
+            "pereira", "ibague", "manizales", "pasto", "armenia",
+            "neiva", "popayan", "tunja",
+        ),
+    },
+    "orinoquia": {
+        "etiqueta": "Orinoquia",
+        "ciudades": ("villavicencio", "yopal", "arauca"),
+    },
+    "pacifico": {
+        "etiqueta": "Pacífico",
+        "ciudades": ("quibdo",),
+    },
+    "amazonia": {
+        "etiqueta": "Amazonía",
+        "ciudades": ("florencia",),
+    },
+}
+
+
+def ciudades_de_region(region_id: str) -> list[str]:
+    datos = REGIONES.get(region_id)
+    if not datos:
+        return []
+    return [cid for cid in datos["ciudades"] if cid in LUGARES]  # type: ignore[index]
+
 # Vista nacional del mapa de incendios (FIRMS): recuadro que cubre todo el país.
 # El centro es el centroide aproximado del bbox, para encuadrar el mapa.
 COLOMBIA = {
