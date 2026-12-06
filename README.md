@@ -34,7 +34,7 @@ Air quality · Weather · Energy · Wildfires — Telegram alerts + real-time da
 - 🎓 **Climate Quiz** — 10 educational questions on air quality, clean energy, and climate action in Colombia.
 - 📥 **CSV Export** — one-click download for historical air quality and energy readings.
 - 🤖 **Telegram Bot** — proactive PM2.5 and wildfire alerts, on-demand `/estado`, customizable threshold `/umbral`, and alert history `/historial`.
-- 🏙️ **25 cities** — departmental capitals of Colombia (remote Amazon/island capitals omitted), switchable from the dashboard (default: Santa Marta).
+- 🏙️ **32 cities** — all departmental capitals of Colombia, switchable from the dashboard (default: Santa Marta).
 - 🌗 **Dashboard** — React 19 + Tailwind with light/dark mode, auto-reconnecting on cold-start.
 
 > **No air, weather, or energy source requires an API key.** The project runs end-to-end with only a Telegram token.
@@ -275,7 +275,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full guide — how to set up the 
 - 🎓 **Quiz ambiental** — 10 preguntas educativas sobre calidad del aire, energía y clima en Colombia.
 - 📥 **Exportación CSV** — descarga de series temporales de aire y emisiones con un solo clic.
 - 🤖 **Bot de Telegram** — alertas proactivas de PM2.5 e incendios, `/estado`, umbral personal `/umbral` e historial `/historial`.
-- 🏙️ **25 ciudades** — capitales departamentales (sin Amazonía remota / islas), cambiables desde el dashboard (default: Santa Marta).
+- 🏙️ **32 ciudades** — todas las capitales departamentales de Colombia, cambiables desde el dashboard (default: Santa Marta).
 - 🌗 **Dashboard** — React 19 + Tailwind con modo claro/oscuro y reconexión automática en cold-start.
 
 > **Ninguna de las fuentes de aire, clima o energía requiere API key.** El proyecto corre de punta a punta solo con un token de Telegram.

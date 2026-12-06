@@ -22,16 +22,19 @@ from sources import metar
 
 def test_ciudades_con_estacion_representativa():
     """Cada entrada de la tabla tiene estación validada por altitud."""
-    assert len(metar.ESTACIONES) == 20
+    assert len(metar.ESTACIONES) == 26
     for cid, est in metar.ESTACIONES.items():
         assert est.es_representativa, f"{cid} no debería estar en la tabla"
 
 
-@pytest.mark.parametrize("cid", ["pasto", "ibague", "bucaramanga", "armenia", "tunja"])
+@pytest.mark.parametrize(
+    "cid",
+    ["pasto", "ibague", "bucaramanga", "armenia", "tunja", "mocoa"],
+)
 def test_ciudades_sin_estacion_representativa_usan_modelo(cid):
     """
     Aeropuerto a altitud distinta (Pasto 748 m, Armenia ~330 m) o sin ICAO
-    cercano (Tunja). Usar la estación daría error; caen al modelo.
+    cercano (Tunja, Mocoa). Usar la estación daría error; caen al modelo.
     """
     assert cid not in metar.ESTACIONES
     assert metar.estacion_de({"_id": cid}) is None

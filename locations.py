@@ -13,9 +13,9 @@ def _bbox(lat: float, lon: float, dlat: float = 0.15, dlon: float = 0.20) -> tup
     return (round(lon - dlon, 3), round(lat - dlat, 3), round(lon + dlon, 3), round(lat + dlat, 3))
 
 
-# (id, nombre, lat, lon). Santa Marta primero: default histórico del proyecto.
-# Capitales remotas (Leticia, Mitú, Inírida, Puerto Carreño, San Andrés) quedan
-# fuera a propósito: en ráfagas grandes Open-Meteo timeout; poco tráfico esperado.
+# (id, nombre, lat, lon). Santa Marta primero: default histórico.
+# Las 32 capitales departamentales (Bogotá cubre DC / Cundinamarca).
+# El collector va secuencial con pausa corta entre ciudades para no saturar Open-Meteo.
 _CIUDADES = [
     ("santa-marta", "Santa Marta", 11.2408, -74.1990),
     ("bogota", "Bogotá", 4.7110, -74.0721),
@@ -42,6 +42,13 @@ _CIUDADES = [
     ("yopal", "Yopal", 5.3378, -72.3958),
     ("florencia", "Florencia", 1.6144, -75.6062),
     ("arauca", "Arauca", 7.0762, -70.7105),
+    ("mocoa", "Mocoa", 1.1522, -76.6513),
+    ("san-jose-del-guaviare", "San José del Guaviare", 2.5729, -72.6459),
+    ("leticia", "Leticia", -4.2153, -69.9406),
+    ("mitu", "Mitú", 1.1983, -70.1733),
+    ("inirida", "Inírida", 3.8653, -67.9239),
+    ("puerto-carreno", "Puerto Carreño", 6.1870, -67.4859),
+    ("san-andres", "San Andrés", 12.5847, -81.7006),
 ]
 
 LUGARES = {
@@ -63,7 +70,7 @@ REGIONES: dict[str, dict[str, object]] = {
         "etiqueta": "Caribe",
         "ciudades": (
             "santa-marta", "barranquilla", "cartagena", "monteria",
-            "valledupar", "sincelejo", "riohacha",
+            "valledupar", "sincelejo", "riohacha", "san-andres",
         ),
     },
     "andina": {
@@ -76,7 +83,7 @@ REGIONES: dict[str, dict[str, object]] = {
     },
     "orinoquia": {
         "etiqueta": "Orinoquia",
-        "ciudades": ("villavicencio", "yopal", "arauca"),
+        "ciudades": ("villavicencio", "yopal", "arauca", "puerto-carreno"),
     },
     "pacifico": {
         "etiqueta": "Pacífico",
@@ -84,7 +91,10 @@ REGIONES: dict[str, dict[str, object]] = {
     },
     "amazonia": {
         "etiqueta": "Amazonía",
-        "ciudades": ("florencia",),
+        "ciudades": (
+            "florencia", "mocoa", "san-jose-del-guaviare",
+            "leticia", "mitu", "inirida",
+        ),
     },
 }
 
