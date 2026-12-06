@@ -161,9 +161,14 @@ export default function Clima() {
             <p>{gps.error}</p>
             {gps.permisoBloqueado && (
               <ol className="list-decimal space-y-1 pl-4 text-xs text-amber-900/90 dark:text-amber-100/90">
-                <li>Pin/candado a la izquierda de la URL → <strong>Restablecer permiso</strong></li>
-                <li>Pulsa el botón otra vez</li>
-                <li>En el popup de Chrome: <strong>Permitir</strong> (no Bloquear)</li>
+                <li>
+                  Pega en la barra: <code className="rounded bg-black/10 px-1 dark:bg-white/10">chrome://settings/content/location</code>
+                </li>
+                <li>En «No permitidos», elimina <strong>clima-plataforma.vercel.app</strong></li>
+                <li>Recarga → Usar mi ubicación → <strong>Permitir</strong> (no Bloquear)</li>
+                <li>
+                  Si falla: Windows → Privacidad → Ubicación → ON, y permitir <strong>Google Chrome</strong>
+                </li>
               </ol>
             )}
           </div>

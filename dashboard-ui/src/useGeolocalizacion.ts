@@ -33,7 +33,7 @@ const GEO_UNAVAILABLE = 2;
 const GEO_TIMEOUT = 3;
 
 const MSG_DENIED =
-  'Chrome bloqueó la ubicación en este sitio. Candado → Ubicación → Restablecer permiso → vuelve a pulsar «Usar mi ubicación» y elige Permitir.';
+  'Chrome bloqueó este sitio (no falta permiso del servidor). Abre chrome://settings/content/location → quita clima-plataforma.vercel.app de «No permitidos» → recarga → Usar mi ubicación → Permitir.';
 
 function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const r = 6371;
