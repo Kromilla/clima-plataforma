@@ -3,6 +3,7 @@
  */
 import { useState } from 'react';
 import { Share2, Check } from 'lucide-react';
+import { postMetricEvent } from '../api';
 
 interface Props {
   texto: string;
@@ -13,6 +14,7 @@ export default function BotonCompartir({ texto, titulo = 'ClimaBot' }: Props) {
   const [copiado, setCopiado] = useState(false);
 
   async function compartir() {
+    void postMetricEvent('share').catch(() => {});
     const url = typeof window !== 'undefined' ? window.location.href : '';
     const payload = url ? `${texto}\n\n${url}` : texto;
 

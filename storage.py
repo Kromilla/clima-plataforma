@@ -188,6 +188,12 @@ def inicializar_bd(db_path: str | None = None) -> None:
             )
             """,
             "CREATE TABLE IF NOT EXISTS config_usuario (clave TEXT PRIMARY KEY, valor TEXT NOT NULL)",
+            """
+            CREATE TABLE IF NOT EXISTS metricas (
+                nombre TEXT PRIMARY KEY,
+                valor  BIGINT NOT NULL DEFAULT 0
+            )
+            """,
         ]
         for s in sentencias:
             con.execute(s)
@@ -247,13 +253,13 @@ def _asegurar_rls(db_path: str | None = None) -> None:
         with _conexion(ruta) as (con, _):
             filas = con.execute(
                 "SELECT relname FROM pg_class "
-                "WHERE relname IN ('lecturas', 'config_usuario') AND NOT relrowsecurity"
+                "WHERE relname IN ('lecturas', 'config_usuario', 'metricas') AND NOT relrowsecurity"
             ).fetchall()
             for fila in filas:
                 tabla = fila["relname"]
                 # Whitelist: la query de arriba ya filtra, pero un cambio futuro
                 # no debe permitir ejecutar DDL sobre tablas arbitrarias.
-                assert tabla in {"lecturas", "config_usuario"}, (
+                assert tabla in {"lecturas", "config_usuario", "metricas"}, (
                     f"Tabla inesperada en ALTER TABLE: {tabla!r}"
                 )
                 con.execute(f"ALTER TABLE {tabla} ENABLE ROW LEVEL SECURITY")
@@ -268,7 +274,7 @@ def _tablas_sin_rls(con: object, es_pg: bool) -> list[str]:
         return []
     filas = con.execute(
         "SELECT relname FROM pg_class "
-        "WHERE relname IN ('lecturas', 'config_usuario') AND NOT relrowsecurity"
+        "WHERE relname IN ('lecturas', 'config_usuario', 'metricas') AND NOT relrowsecurity"
     ).fetchall()
     return [f["relname"] for f in filas]
 
@@ -459,3 +465,61 @@ def guardar_config(clave: str, valor: str, db_path: str | None = None) -> None:
             ),
             (clave, valor),
         )
+
+
+def listar_config_prefijo(
+    prefijo: str,
+    db_path: str | None = None,
+) -> list[tuple[str, str]]:
+    """Pares (clave, valor) cuya clave empieza por `prefijo`."""
+    with _conexion(db_path) as (con, es_pg):
+        rows = con.execute(
+            _ph("SELECT clave, valor FROM config_usuario WHERE clave LIKE ?", es_pg),
+            (f"{prefijo}%",),
+        ).fetchall()
+    return [(row["clave"], row["valor"]) for row in rows]
+
+
+# ── Métricas de embudo (agregados, sin PII) ───────────────────────────────────
+
+_EVENTOS_METRICA = frozenset({
+    "cta_click",
+    "share",
+    "telegram_start",
+    "telegram_start_deeplink",
+})
+
+
+def incrementar_metrica(evento: str, delta: int = 1, db_path: str | None = None) -> None:
+    """Suma `delta` al contador del evento. Ignora nombres desconocidos."""
+    if evento not in _EVENTOS_METRICA or delta < 1:
+        return
+    with _conexion(db_path) as (con, es_pg):
+        con.execute(
+            _ph(
+                "INSERT INTO metricas (nombre, valor) VALUES (?, ?) "
+                "ON CONFLICT (nombre) DO UPDATE SET valor = metricas.valor + excluded.valor",
+                es_pg,
+            ),
+            (evento, delta),
+        )
+
+
+def resumen_metricas(db_path: str | None = None) -> dict[str, int]:
+    """Contadores del embudo y chats con ciudad configurada."""
+    with _conexion(db_path) as (con, es_pg):
+        rows = con.execute(_ph("SELECT nombre, valor FROM metricas", es_pg)).fetchall()
+    out = {str(row["nombre"]): int(row["valor"]) for row in rows}
+    for ev in _EVENTOS_METRICA:
+        out.setdefault(ev, 0)
+    chats = 0
+    for _clave, valor in listar_config_prefijo("ciudad:", db_path):
+        try:
+            from locations import LUGARES  # noqa: PLC0415
+
+            if valor in LUGARES:
+                chats += 1
+        except Exception:  # noqa: BLE001
+            pass
+    out["chats_con_ciudad"] = chats
+    return out

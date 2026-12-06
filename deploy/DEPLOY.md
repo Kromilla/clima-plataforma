@@ -43,6 +43,7 @@ Ya creado. Solo necesitas la cadena de conexión:
    | `TELEGRAM_BOT_TOKEN` | tu token de @BotFather |
    | `TELEGRAM_CHAT_ID` | tu chat id |
    | `TELEGRAM_BOT_USERNAME` | *(recomendado)* username del bot sin `@` — alimenta el CTA del dashboard (`GET /api/bot`) |
+   | `METRICS_ADMIN_TOKEN` | *(opcional)* secreto para `GET /api/metrics/summary` (embudo CTA / starts) |
    | `FIRMS_MAP_KEY` | *(opcional)* clave de NASA FIRMS |
 5. **Apply** → Render construye y despliega.
 6. Cuando termine, copia la URL de la API: algo como
@@ -90,7 +91,16 @@ El recolector corre como workflow programado (ya está en el repo:
 
 ---
 
-## 5. Ajustes opcionales
+## 5. Smoke del embudo Telegram
+
+1. Dashboard en Vercel: el botón **Abrir bot en Telegram** debe abrir `https://t.me/TuBot?start=<ciudad>`.
+2. En Telegram: `/start` (o el deep link) fija la ciudad; `/hoy` y `/estado` responden.
+3. Sin `TELEGRAM_BOT_USERNAME` en Render, el CTA queda en “conectando…” hasta que reinicies la API con el username.
+4. Métricas agregadas: cada pasada del collector deja en logs `Embudo métricas: …`. Resumen con `GET /api/metrics/summary` y header `X-Metrics-Token`.
+
+---
+
+## 6. Ajustes opcionales
 
 - **Restringir CORS** al dominio de Vercel: en Render, variable
   `CORS_ORIGINS=https://tu-app.vercel.app`.

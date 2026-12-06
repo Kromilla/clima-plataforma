@@ -33,11 +33,28 @@ logger = logging.getLogger("collector")
 
 def _notificar() -> None:
     """Dispara las alertas proactivas tras una pasada. Nunca frena al collector."""
-    for revisar in (notificador.revisar_y_notificar, notificador.revisar_y_notificar_incendio):
-        try:
-            revisar()
-        except Exception as exc:  # noqa: BLE001 — un fallo de alerta no debe frenar la recolección
-            logger.exception("Error en %s: %s", revisar.__name__, exc)
+    try:
+        notificador.revisar_alertas_todos_los_chats()
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Error en revisar_alertas_todos_los_chats: %s", exc)
+    try:
+        notificador.revisar_recordatorio_activacion()
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Error en revisar_recordatorio_activacion: %s", exc)
+    try:
+        import metricas  # noqa: PLC0415
+
+        resumen = metricas.resumen()
+        logger.info(
+            "Embudo métricas: cta=%d share=%d starts=%d deeplink=%d chats=%d",
+            resumen.get("cta_click", 0),
+            resumen.get("share", 0),
+            resumen.get("telegram_start", 0),
+            resumen.get("telegram_start_deeplink", 0),
+            resumen.get("chats_con_ciudad", 0),
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Resumen métricas omitido: %s", exc)
 
 
 def _lugar_con_id(lugar_id: str) -> dict:

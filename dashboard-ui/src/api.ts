@@ -288,6 +288,12 @@ export function fetchBotInfo() {
   return getJSON<InfoBot>('/api/bot');
 }
 
+export type MetricEventName = 'cta_click' | 'share';
+
+export function postMetricEvent(evento: MetricEventName) {
+  return postJSON<{ ok: boolean }>('/api/metrics/event', { evento });
+}
+
 export function fetchQuiz() {
   return getJSON<{ preguntas: PreguntaQuiz[] }>('/api/quiz');
 }

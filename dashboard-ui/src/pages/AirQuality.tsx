@@ -9,6 +9,9 @@ import MetricCard from '../components/MetricCard';
 import AvisoBackend from '../components/AvisoBackend';
 import BotonCompartir from '../components/BotonCompartir';
 import HeroBot from '../components/HeroBot';
+import AlertasTelegram from '../components/AlertasTelegram';
+import { fetchBotInfo } from '../api';
+import { urlTelegramConCiudad } from '../telegramLink';
 import PageHeader from '../components/PageHeader';
 import TrendChartCard from '../components/TrendChartCard';
 
@@ -28,6 +31,8 @@ interface Datos {
 export default function AirQuality() {
   const { lugarId, lugares } = useLugar();
 
+  const { datos: botInfo } = useFetch(() => fetchBotInfo(), [], { intervaloMs: 0 });
+
   const { datos, error, cargando, recargar, intentos } = useFetch<Datos>(
     async () => {
       const [actual, historial] = await Promise.all([
@@ -46,13 +51,19 @@ export default function AirQuality() {
   const ciudadCorta = nombreLugar ? nombreLugar.split(',')[0] : 'Colombia';
   const totalLecturas = datos?.historial?.length || 24;
 
+  const urlBot =
+    botInfo?.disponible && botInfo.url
+      ? urlTelegramConCiudad(botInfo.url, lugarId)
+      : (import.meta.env.VITE_TELEGRAM_BOT_URL ?? '').trim() || null;
+
   const textoCompartir = aire
     ? [
-        `ClimaBot · ${ciudadCorta}`,
+        `Aire en ${ciudadCorta} hoy · ClimaBot`,
         `PM2.5: ${aire.valor.toFixed(1)} ${aire.unidad} (${aire.etiqueta_procedencia}, ${aire.antiguedad_texto})`,
         aire.ica
           ? `ICA ${aire.ica.valor} — ${aire.ica.categoria}`
           : null,
+        urlBot ? `Alertas en Telegram: ${urlBot}` : 'Abrí ClimaBot para alertas en Telegram.',
       ].filter(Boolean).join('\n')
     : `Monitoreo de aire en ${ciudadCorta} con ClimaBot`;
 
@@ -93,6 +104,8 @@ export default function AirQuality() {
           cargando={cargando && !datos}
         />
       </div>
+
+      <AlertasTelegram lugarId={lugarId} />
 
       {aire?.ica && (
         <p className="mt-4 text-sm leading-relaxed text-body">

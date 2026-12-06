@@ -42,6 +42,19 @@ COOLDOWN_ALERTA_SEG = 6 * 3600
 MAX_ANTIGUEDAD_ALERTA_MIN = 180
 # Máximo de alertas enviadas que se conservan para /historial.
 MAX_HISTORIAL_ALERTAS = 25
+# Días tras elegir ciudad antes de un recordatorio único si el aire está cargado.
+DIAS_ANTES_RECORDATORIO_SOFT = 3
+
+
+def chats_con_ciudad_configurada(db_path: str | None = None) -> list[str]:
+    """Chat IDs con ciudad válida guardada en config_usuario."""
+    chats: list[str] = []
+    for clave, valor in storage.listar_config_prefijo("ciudad:", db_path):
+        if not clave.startswith("ciudad:"):
+            continue
+        if valor in LUGARES:
+            chats.append(clave.split(":", 1)[1])
+    return chats
 
 
 def lugar_para_chat(chat_id: str) -> str:
@@ -316,3 +329,79 @@ def revisar_y_notificar_incendio(
         lugar_id, hay_fuego, estado, accion, "ok" if enviado else "falló",
     )
     return accion
+
+
+def revisar_recordatorio_activacion(
+    *,
+    enviar=enviar_telegram,
+    ahora: datetime | None = None,
+    dias_sin_alerta: int = DIAS_ANTES_RECORDATORIO_SOFT,
+) -> int:
+    """
+    Un mensaje por chat: ciudad elegida, sin alertas enviadas aún, aire cargado.
+    """
+    ahora = ahora or datetime.now(timezone.utc)
+    enviados = 0
+    for chat_id in chats_con_ciudad_configurada():
+        if storage.obtener_config(f"recordatorio:soft:{chat_id}") == "1":
+            continue
+
+        try:
+            crudo = storage.obtener_config(f"alerta:historial:{chat_id}", "[]")
+            eventos = json.loads(crudo) if crudo else []
+            if isinstance(eventos, list) and eventos:
+                continue
+        except (ValueError, TypeError):
+            pass
+
+        activado = _parse_ts(storage.obtener_config(f"onboarding:ts:{chat_id}", ""))
+        if activado is not None:
+            if (ahora - activado).total_seconds() < dias_sin_alerta * 86400:
+                continue
+
+        lugar_id = lugar_para_chat(chat_id)
+        lectura = storage.ultimo_valor(FUENTE_AIRE, lugar_id, METRICA_AIRE)
+        if lectura is None:
+            continue
+
+        antiguedad_min = (ahora - lectura.ts).total_seconds() / 60
+        if antiguedad_min > MAX_ANTIGUEDAD_ALERTA_MIN:
+            continue
+
+        umbral = _umbral(chat_id)
+        if lectura.valor < umbral:
+            continue
+
+        nombre = _nombre_lugar(lugar_id).split(",")[0]
+        mensaje = (
+            f"💬 *{nombre}* — el aire está por encima de tu umbral "
+            f"({lectura.valor:.1f} µg/m³).\n\n"
+            "Cuando el PM2.5 supere tu umbral te avisamos automáticamente. "
+            "Ajustá el valor con `/umbral`.\n"
+            "Resumen diario: `/hoy`"
+        )
+        if enviar(mensaje, chat_id):
+            storage.guardar_config(f"recordatorio:soft:{chat_id}", "1")
+            enviados += 1
+
+    if enviados:
+        logger.info("Recordatorios soft enviados: %d", enviados)
+    return enviados
+
+
+def revisar_alertas_todos_los_chats(
+    *,
+    enviar=enviar_telegram,
+    ahora: datetime | None = None,
+) -> None:
+    """Evalúa aire e incendios para cada chat con ciudad (o el chat por defecto)."""
+    chats = chats_con_ciudad_configurada()
+    if not chats:
+        revisar_y_notificar(enviar=enviar, ahora=ahora)
+        revisar_y_notificar_incendio(enviar=enviar, ahora=ahora)
+        return
+
+    for chat_id in chats:
+        lugar_id = lugar_para_chat(chat_id)
+        revisar_y_notificar(lugar_id, chat_id, enviar=enviar, ahora=ahora)
+        revisar_y_notificar_incendio(lugar_id, chat_id, enviar=enviar, ahora=ahora)
