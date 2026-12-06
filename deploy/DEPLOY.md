@@ -94,7 +94,7 @@ El recolector corre como workflow programado (ya está en el repo:
 ## 5. Smoke del embudo Telegram
 
 1. Dashboard en Vercel: el botón **Abrir bot en Telegram** debe abrir `https://t.me/TuBot?start=<ciudad>`.
-2. En Telegram: `/start` (o el deep link) fija la ciudad; `/hoy` y `/estado` responden.
+2. En Telegram: `/start` (o el deep link) fija la ciudad; `/hoy`, `/estado` o `/aire` responden.
 3. Sin `TELEGRAM_BOT_USERNAME` en Render, el CTA queda en “conectando…” hasta que reinicies la API con el username.
 4. Métricas agregadas: cada pasada del collector deja en logs `Embudo métricas: …`. Resumen con `GET /api/metrics/summary` y header `X-Metrics-Token`.
 

@@ -13,15 +13,14 @@ const Risk = lazy(() => import('./pages/Risk'));
 const Huella = lazy(() => import('./pages/Huella'));
 const Quiz = lazy(() => import('./pages/Quiz'));
 const NotFound = lazy(() => import('./pages/NotFound'));
-import { fetchBotInfo, fetchEstadoFuentes, type EstadoFuente } from './api';
+import { fetchEstadoFuentes, type EstadoFuente } from './api';
+import { BotInfoProvider, useBotInfo } from './BotInfoProvider';
 import { useLugar } from './LugarContext';
 import { LugarProvider } from './LugarProvider';
 import { useFetch } from './useFetch';
 import { useTema } from './useTema';
 import { TemaProvider } from './TemaProvider';
 import AvisoBackend from './components/AvisoBackend';
-
-const TELEGRAM_OVERRIDE = (import.meta.env.VITE_TELEGRAM_BOT_URL ?? '').trim();
 
 const COLOR_SEMAFORO: Record<string, string> = {
   verde: 'bg-emerald-500',
@@ -126,13 +125,8 @@ function BotonTema() {
 
 function Sidebar({ abierto, cerrar }: { abierto: boolean; cerrar: () => void }) {
   const { lugarId } = useLugar();
-  const { datos: bot } = useFetch(() => fetchBotInfo(), [], { intervaloMs: 0 });
-  const baseBot = TELEGRAM_OVERRIDE || (bot?.disponible && bot.url ? bot.url : null);
-  const urlBot = baseBot
-    ? (lugarId
-        ? `${baseBot}${baseBot.includes('?') ? '&' : '?'}start=${encodeURIComponent(lugarId)}`
-        : baseBot)
-    : null;
+  const { urlParaCiudad, registrarClickCta } = useBotInfo();
+  const urlBot = urlParaCiudad(lugarId);
 
   return (
     <>
@@ -184,7 +178,10 @@ function Sidebar({ abierto, cerrar }: { abierto: boolean; cerrar: () => void }) 
               href={urlBot}
               target="_blank"
               rel="noopener noreferrer"
-              onClick={cerrar}
+              onClick={() => {
+                registrarClickCta();
+                cerrar();
+              }}
               className="flex items-center gap-2 text-sm font-semibold text-brand-strong hover:underline dark:text-brand"
             >
               <Send className="h-4 w-4 flex-shrink-0" aria-hidden />
@@ -258,6 +255,7 @@ export default function App() {
     <TemaProvider>
       <BrowserRouter>
         <LugarProvider>
+          <BotInfoProvider>
           <Layout>
             <ErrorBoundary>
               <Suspense fallback={<div className="card card-pad"><div className="skeleton h-48 w-full" /></div>}>
@@ -274,6 +272,7 @@ export default function App() {
               </Suspense>
             </ErrorBoundary>
           </Layout>
+          </BotInfoProvider>
         </LugarProvider>
       </BrowserRouter>
     </TemaProvider>

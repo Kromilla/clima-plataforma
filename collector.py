@@ -45,13 +45,19 @@ def _notificar() -> None:
         import metricas  # noqa: PLC0415
 
         resumen = metricas.resumen()
+        cta = resumen.get("cta_click", 0)
+        starts = resumen.get("telegram_start", 0) + resumen.get(
+            "telegram_start_deeplink", 0,
+        )
+        tasa = f"{100 * starts / cta:.1f}%" if cta else "n/a"
         logger.info(
-            "Embudo métricas: cta=%d share=%d starts=%d deeplink=%d chats=%d",
-            resumen.get("cta_click", 0),
+            "Embudo métricas: cta=%d share=%d starts=%d deeplink=%d chats=%d tasa=%s",
+            cta,
             resumen.get("share", 0),
             resumen.get("telegram_start", 0),
             resumen.get("telegram_start_deeplink", 0),
             resumen.get("chats_con_ciudad", 0),
+            tasa,
         )
     except Exception as exc:  # noqa: BLE001
         logger.debug("Resumen métricas omitido: %s", exc)

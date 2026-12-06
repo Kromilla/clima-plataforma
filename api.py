@@ -149,6 +149,7 @@ async def lifespan(app: FastAPI):
                 allowed_updates=Update.ALL_TYPES,
             )
             app.state.tg = tg
+            await telegram_handlers.configurar_menu_comandos(tg)
             logger.info("Webhook de Telegram configurado en %s", url)
         except Exception as exc:  # noqa: BLE001 — un fallo del bot no debe tumbar la API
             logger.warning("No se pudo configurar el webhook de Telegram: %s", exc)
@@ -254,7 +255,14 @@ def resumen_metricas_api(
     esperado = _metrics_admin_token()
     if not esperado or not hmac.compare_digest(x_metrics_token, esperado):
         raise HTTPException(status_code=403, detail="Token de métricas inválido")
-    return metricas_mod.resumen()
+    raw = metricas_mod.resumen()
+    cta = raw.get("cta_click", 0)
+    starts = raw.get("telegram_start", 0) + raw.get("telegram_start_deeplink", 0)
+    return {
+        **raw,
+        "starts_total": starts,
+        "tasa_start_sobre_cta": round(100 * starts / cta, 1) if cta else None,
+    }
 
 
 @app.post("/telegram/webhook")
