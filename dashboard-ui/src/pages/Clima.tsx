@@ -45,7 +45,7 @@ function rumbo(deg: number | undefined): { corto: string; nombre: string } {
 
 export default function Clima() {
   const { lugarId, lugares, setLugarId } = useLugar();
-  const gps = useGeolocalizacion();
+  const gps = useGeolocalizacion(lugares);
   const [modoGps, setModoGps] = useState(false);
 
   const { datos: c, error, cargando, recargar, intentos } = useFetch<ClimaActual>(
