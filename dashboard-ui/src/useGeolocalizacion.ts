@@ -111,7 +111,8 @@ export function useGeolocalizacion(lugares: Lugar[] = []) {
     [],
   );
 
-  // Chrome: denied es sticky. Avisar al montar y limpiar si Restablecer cambia el estado.
+  // Chrome: denied es sticky. Marcar flag en silencio; limpiar banner si Restablecer.
+  // No mostrar error al cargar (el clima por ciudad ya funciona).
   useEffect(() => {
     let vivo = true;
     let status: PermissionStatus | null = null;
@@ -119,15 +120,12 @@ export function useGeolocalizacion(lugares: Lugar[] = []) {
     const aplicar = (st: PermissionState) => {
       if (!vivo) return;
       if (st === 'denied') {
-        setEstado((s) => ({
-          ...s,
-          permisoBloqueado: true,
-          error: MSG_DENIED,
-        }));
+        setEstado((s) => ({ ...s, permisoBloqueado: true }));
         return;
       }
+      // prompt | granted → quitar aviso viejo tras Restablecer
       setEstado((s) => (
-        s.permisoBloqueado
+        s.permisoBloqueado || s.error
           ? { ...s, permisoBloqueado: false, error: null }
           : s
       ));
@@ -135,11 +133,7 @@ export function useGeolocalizacion(lugares: Lugar[] = []) {
 
     void (async () => {
       try {
-        if (!navigator.permissions?.query) {
-          const st = await estadoPermisoGeo();
-          if (st === 'denied') aplicar('denied');
-          return;
-        }
+        if (!navigator.permissions?.query) return;
         status = await navigator.permissions.query({ name: 'geolocation' });
         if (!vivo) return;
         aplicar(status.state);
