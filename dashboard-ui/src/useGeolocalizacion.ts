@@ -111,18 +111,48 @@ export function useGeolocalizacion(lugares: Lugar[] = []) {
     [],
   );
 
-  // Si el sitio ya tiene denegado, avisar sin esperar al click (Chrome no vuelve a preguntar).
+  // Chrome: denied es sticky. Avisar al montar y limpiar si Restablecer cambia el estado.
   useEffect(() => {
     let vivo = true;
-    void estadoPermisoGeo().then((st) => {
-      if (!vivo || st !== 'denied') return;
-      setEstado((s) => ({
-        ...s,
-        permisoBloqueado: true,
-        error: s.error ?? MSG_DENIED,
-      }));
-    });
-    return () => { vivo = false; };
+    let status: PermissionStatus | null = null;
+
+    const aplicar = (st: PermissionState) => {
+      if (!vivo) return;
+      if (st === 'denied') {
+        setEstado((s) => ({
+          ...s,
+          permisoBloqueado: true,
+          error: MSG_DENIED,
+        }));
+        return;
+      }
+      setEstado((s) => (
+        s.permisoBloqueado
+          ? { ...s, permisoBloqueado: false, error: null }
+          : s
+      ));
+    };
+
+    void (async () => {
+      try {
+        if (!navigator.permissions?.query) {
+          const st = await estadoPermisoGeo();
+          if (st === 'denied') aplicar('denied');
+          return;
+        }
+        status = await navigator.permissions.query({ name: 'geolocation' });
+        if (!vivo) return;
+        aplicar(status.state);
+        status.onchange = () => aplicar(status!.state);
+      } catch {
+        /* Permissions API no disponible */
+      }
+    })();
+
+    return () => {
+      vivo = false;
+      if (status) status.onchange = null;
+    };
   }, []);
 
   const ubicarme = useCallback(async (): Promise<LugarCercano | null> => {
