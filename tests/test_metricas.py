@@ -43,6 +43,22 @@ def test_post_metrics_event(client, tmp_path, monkeypatch):
     assert storage.resumen_metricas()["cta_click"] == 1
 
 
+def test_handler_aire_registrado():
+    from telegram.ext import Application, CommandHandler
+
+    import telegram_handlers
+
+    app = Application.builder().token("123456789:ABCdefGHIjklMNOpqrsTUVwxyz").build()
+    telegram_handlers.registrar(app)
+    comandos: set[str] = set()
+    for grupo in app.handlers.values():
+        for handler in grupo:
+            if isinstance(handler, CommandHandler):
+                comandos.update(handler.commands)
+    assert "aire" in comandos
+    assert "hoy" in comandos
+
+
 def test_summary_metrics_requiere_token(client, monkeypatch):
     monkeypatch.delenv("METRICS_ADMIN_TOKEN", raising=False)
     res = client.get("/api/metrics/summary", headers={"X-Metrics-Token": "x"})
@@ -51,7 +67,9 @@ def test_summary_metrics_requiere_token(client, monkeypatch):
     monkeypatch.setenv("METRICS_ADMIN_TOKEN", "secreto-test")
     res = client.get("/api/metrics/summary", headers={"X-Metrics-Token": "secreto-test"})
     assert res.status_code == 200
-    assert "cta_click" in res.json()
+    data = res.json()
+    assert "cta_click" in data
+    assert "starts_total" in data
 
 
 def test_telegram_start_incrementa_metrica(monkeypatch, tmp_path):

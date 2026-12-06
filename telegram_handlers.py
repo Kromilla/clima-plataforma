@@ -130,7 +130,7 @@ def _teclado_ciudades() -> InlineKeyboardMarkup:
 def _texto_comandos() -> str:
     return (
         "Comandos:\n"
-        "• `/estado [ciudad]` — Ver la situación ahora\n"
+        "• `/estado` o `/aire` — Ver la situación ahora\n"
         "• `/hoy` — Resumen de aire e incendios\n"
         "• `/ciudad` — Cambiar ciudad (botones o nombre)\n"
         "• `/umbral N` — Umbral de alerta (ej. `/umbral 35`)\n"
@@ -566,11 +566,30 @@ async def cmd_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
     logger.exception("Excepción no capturada en un handler:", exc_info=context.error)
 
 
+async def configurar_menu_comandos(app: Application) -> None:
+    """Menú nativo de Telegram (autocompletado al escribir /)."""
+    from telegram import BotCommand  # noqa: PLC0415
+
+    await app.bot.set_my_commands(
+        [
+            BotCommand("start", "Iniciar y elegir ciudad"),
+            BotCommand("hoy", "Resumen aire e incendios"),
+            BotCommand("estado", "Calidad del aire ahora"),
+            BotCommand("aire", "Igual que /estado"),
+            BotCommand("ciudad", "Cambiar ciudad"),
+            BotCommand("umbral", "Umbral de alerta PM2.5"),
+            BotCommand("historial", "Últimas alertas"),
+            BotCommand("ayuda", "Ayuda y fuentes"),
+        ],
+    )
+
+
 def registrar(app: Application) -> None:
     """Registra los comandos y el error handler en una Application de PTB."""
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("ciudad", cmd_ciudad))
     app.add_handler(CommandHandler("estado", cmd_estado))
+    app.add_handler(CommandHandler("aire", cmd_estado))
     app.add_handler(CommandHandler("hoy", cmd_hoy))
     app.add_handler(CommandHandler("umbral", cmd_umbral))
     app.add_handler(CommandHandler("historial", cmd_historial))

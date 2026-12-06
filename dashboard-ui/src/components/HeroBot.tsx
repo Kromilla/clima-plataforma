@@ -1,27 +1,13 @@
 /**
  * HeroBot — primera impresión en la home: marca, una frase y CTA al bot.
- * El link viene de GET /api/bot (username público) o de VITE_TELEGRAM_BOT_URL.
- * Si hay ciudad activa, el deep link abre el bot con ?start=<lugar_id>.
  */
 import { Send, LayoutDashboard } from 'lucide-react';
-import { fetchBotInfo, postMetricEvent } from '../api';
-import { useFetch } from '../useFetch';
-import { urlTelegramConCiudad } from '../telegramLink';
-
-const URL_OVERRIDE = (import.meta.env.VITE_TELEGRAM_BOT_URL ?? '').trim();
+import { useBotInfo } from '../BotInfoProvider';
 
 export default function HeroBot({ lugarId }: { lugarId?: string | null }) {
-  const { datos } = useFetch(() => fetchBotInfo(), [], { intervaloMs: 0 });
-
-  const base =
-    URL_OVERRIDE ||
-    (datos?.disponible && datos.url ? datos.url : null);
-  const urlBot = base ? urlTelegramConCiudad(base, lugarId) : null;
-
-  function onCtaClick() {
-    void postMetricEvent('cta_click').catch(() => {});
-  }
-  const username = datos?.username ? `@${datos.username}` : null;
+  const { urlParaCiudad, registrarClickCta, info, cargando } = useBotInfo();
+  const urlBot = urlParaCiudad(lugarId);
+  const username = info?.username ? `@${info.username}` : null;
 
   return (
     <section
@@ -57,7 +43,7 @@ export default function HeroBot({ lugarId }: { lugarId?: string | null }) {
             target="_blank"
             rel="noopener noreferrer"
             className="btn-primary"
-            onClick={onCtaClick}
+            onClick={registrarClickCta}
           >
             <Send className="h-4 w-4" aria-hidden />
             Abrir bot en Telegram
@@ -66,9 +52,12 @@ export default function HeroBot({ lugarId }: { lugarId?: string | null }) {
             )}
           </a>
         ) : (
-          <span className="btn-ghost cursor-default opacity-70" title="El backend aún no publicó el link del bot">
+          <span
+            className="btn-ghost cursor-default opacity-70"
+            title="El backend aún no publicó el link del bot"
+          >
             <Send className="h-4 w-4" aria-hidden />
-            Bot de Telegram (conectando…)
+            {cargando ? 'Bot de Telegram (conectando…)' : 'Bot de Telegram (no disponible)'}
           </span>
         )}
         <a href="#datos-aire" className="btn-ghost">

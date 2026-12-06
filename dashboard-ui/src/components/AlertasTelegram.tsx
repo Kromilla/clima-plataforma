@@ -1,22 +1,24 @@
 /**
- * Bloque breve de CTA a Telegram (misma lógica que HeroBot).
+ * Bloque breve de CTA a Telegram.
  */
 import { Send } from 'lucide-react';
-import { fetchBotInfo, postMetricEvent } from '../api';
-import { useFetch } from '../useFetch';
-import { urlTelegramConCiudad } from '../telegramLink';
+import { useBotInfo } from '../BotInfoProvider';
 
-const URL_OVERRIDE = (import.meta.env.VITE_TELEGRAM_BOT_URL ?? '').trim();
+interface Props {
+  lugarId?: string | null;
+  /** Mensaje contextual (p. ej. incendios). */
+  descripcion?: string;
+}
 
-export default function AlertasTelegram({ lugarId }: { lugarId?: string | null }) {
-  const { datos } = useFetch(() => fetchBotInfo(), [], { intervaloMs: 0 });
-
-  const base =
-    URL_OVERRIDE ||
-    (datos?.disponible && datos.url ? datos.url : null);
-  const urlBot = base ? urlTelegramConCiudad(base, lugarId) : null;
+export default function AlertasTelegram({ lugarId, descripcion }: Props) {
+  const { urlParaCiudad, registrarClickCta } = useBotInfo();
+  const urlBot = urlParaCiudad(lugarId);
 
   if (!urlBot) return null;
+
+  const texto =
+    descripcion ??
+    'Te avisamos si sube el PM2.5 o hay focos de calor cerca de tu ciudad.';
 
   return (
     <section
@@ -24,15 +26,14 @@ export default function AlertasTelegram({ lugarId }: { lugarId?: string | null }
       aria-label="Alertas por Telegram"
     >
       <p className="text-sm leading-relaxed text-body sm:text-base">
-        <span className="font-medium text-heading">Alertas en Telegram.</span>{' '}
-        Te avisamos si sube el PM2.5 o hay focos de calor cerca de tu ciudad.
+        <span className="font-medium text-heading">Alertas en Telegram.</span> {texto}
       </p>
       <a
         href={urlBot}
         target="_blank"
         rel="noopener noreferrer"
         className="btn-primary mt-3"
-        onClick={() => void postMetricEvent('cta_click').catch(() => {})}
+        onClick={registrarClickCta}
       >
         <Send className="h-4 w-4" aria-hidden />
         Abrir bot

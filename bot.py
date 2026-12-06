@@ -54,6 +54,7 @@ def main() -> None:
     app = (
         Application.builder()
         .token(cfg.TELEGRAM_BOT_TOKEN)
+        .post_init(telegram_handlers.configurar_menu_comandos)
         # Timeouts holgados: en una conexión doméstica un pico de latencia con los
         # de por defecto (5 s) bastaba para tumbar el arranque.
         .connect_timeout(30.0)

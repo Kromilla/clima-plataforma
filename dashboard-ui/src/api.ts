@@ -291,6 +291,14 @@ export function fetchBotInfo() {
 export type MetricEventName = 'cta_click' | 'share';
 
 export function postMetricEvent(evento: MetricEventName) {
+  const url = `${BASE}/api/metrics/event`;
+  const body = JSON.stringify({ evento });
+  if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+    const blob = new Blob([body], { type: 'application/json' });
+    if (navigator.sendBeacon(url, blob)) {
+      return Promise.resolve({ ok: true });
+    }
+  }
   return postJSON<{ ok: boolean }>('/api/metrics/event', { evento });
 }
 

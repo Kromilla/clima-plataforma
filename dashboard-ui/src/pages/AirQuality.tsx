@@ -10,8 +10,7 @@ import AvisoBackend from '../components/AvisoBackend';
 import BotonCompartir from '../components/BotonCompartir';
 import HeroBot from '../components/HeroBot';
 import AlertasTelegram from '../components/AlertasTelegram';
-import { fetchBotInfo } from '../api';
-import { urlTelegramConCiudad } from '../telegramLink';
+import { useBotInfo } from '../BotInfoProvider';
 import PageHeader from '../components/PageHeader';
 import TrendChartCard from '../components/TrendChartCard';
 
@@ -31,7 +30,7 @@ interface Datos {
 export default function AirQuality() {
   const { lugarId, lugares } = useLugar();
 
-  const { datos: botInfo } = useFetch(() => fetchBotInfo(), [], { intervaloMs: 0 });
+  const { urlParaCiudad } = useBotInfo();
 
   const { datos, error, cargando, recargar, intentos } = useFetch<Datos>(
     async () => {
@@ -51,10 +50,7 @@ export default function AirQuality() {
   const ciudadCorta = nombreLugar ? nombreLugar.split(',')[0] : 'Colombia';
   const totalLecturas = datos?.historial?.length || 24;
 
-  const urlBot =
-    botInfo?.disponible && botInfo.url
-      ? urlTelegramConCiudad(botInfo.url, lugarId)
-      : (import.meta.env.VITE_TELEGRAM_BOT_URL ?? '').trim() || null;
+  const urlBot = urlParaCiudad(lugarId);
 
   const textoCompartir = aire
     ? [

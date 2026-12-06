@@ -7,6 +7,7 @@ import { useLugar } from '../LugarContext';
 import { useFetch } from '../useFetch';
 import AvisoBackend from '../components/AvisoBackend';
 import PageHeader from '../components/PageHeader';
+import AlertasTelegram from '../components/AlertasTelegram';
 
 /** Color por intensidad radiativa (FRP, en megavatios). */
 function colorFoco(frp: number): string {
@@ -240,6 +241,15 @@ export default function Fires() {
             <p className="mt-4 text-xs leading-relaxed text-muted">
               Detecciones satelitales de NASA FIRMS (VIIRS S-NPP + NOAA-20/21, 375 m). La potencia radiativa (<strong>FRP</strong>, en <strong>Megavatios · MW</strong>) mide la tasa de energía térmica liberada instantáneamente por la combustión: &lt; 10 MW corresponde a quemas agrícolas o focos incipientes, 10–50 MW a incendios moderados y &gt; 50 MW a incendios de gran escala. Un foco es una anomalía térmica observada desde órbita y no confirma un incendio descontrolado en tierra.
             </p>
+
+            <AlertasTelegram
+              lugarId={vista === 'ciudad' ? lugarId : lugares[0]?.id}
+              descripcion={
+                cercanos.length > 0
+                  ? 'Hay focos cerca de tu ciudad: activá alertas y te avisamos si la situación empeora.'
+                  : 'Te avisamos por Telegram cuando haya focos significativos cerca de tu ciudad.'
+              }
+            />
           </div>
         </>
       )}
