@@ -147,8 +147,21 @@ export default function Clima() {
         </p>
       )}
 
-      {(gps.error) && (
-        <p className="mb-4 text-sm text-amber-600 dark:text-amber-400">{gps.error}</p>
+      {gps.error && (
+        <div
+          className="mb-4 flex items-start gap-3 rounded-xl border border-amber-500/30
+                     bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200"
+          role="alert"
+        >
+          <p className="min-w-0 flex-1">{gps.error}</p>
+          <button
+            type="button"
+            onClick={gps.limpiarError}
+            className="shrink-0 text-amber-700 underline dark:text-amber-300"
+          >
+            Cerrar
+          </button>
+        </div>
       )}
 
       {error && (

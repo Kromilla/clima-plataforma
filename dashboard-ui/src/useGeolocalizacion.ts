@@ -25,6 +25,11 @@ const INICIAL: EstadoGps = {
   etiqueta: '',
 };
 
+/** Códigos W3C (no usar err.PERMISSION_DENIED: a veces no viene en la instancia). */
+const GEO_DENIED = 1;
+const GEO_UNAVAILABLE = 2;
+const GEO_TIMEOUT = 3;
+
 function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const r = 6371;
   const dLat = ((lat2 - lat1) * Math.PI) / 180;
@@ -52,25 +57,35 @@ function cercanoLocal(lat: number, lon: number, lugares: Lugar[]): LugarCercano 
 }
 
 function mensajeErrorGeo(err: unknown): string {
-  const geo = err as GeolocationPositionError | undefined;
-  if (geo && typeof geo.code === 'number') {
-    if (geo.code === geo.PERMISSION_DENIED) {
-      return 'Permiso de ubicación denegado. Elige una ciudad en el selector.';
-    }
-    if (geo.code === geo.TIMEOUT) {
-      return 'La ubicación tardó demasiado. Reintenta o elige una ciudad.';
-    }
-    if (geo.code === geo.POSITION_UNAVAILABLE) {
-      return 'Ubicación no disponible en este dispositivo o red.';
-    }
+  const code = typeof err === 'object' && err && 'code' in err
+    ? Number((err as { code: number }).code)
+    : NaN;
+  if (code === GEO_DENIED) {
+    return 'Permiso de ubicación denegado. En el candado de la barra de dirección permite Ubicación, o elige ciudad arriba.';
   }
-  return 'No pudimos obtener tu ubicación. Revisa permisos o prueba otra red.';
+  if (code === GEO_TIMEOUT) {
+    return 'La ubicación tardó demasiado. Reintenta o elige una ciudad.';
+  }
+  if (code === GEO_UNAVAILABLE) {
+    return 'Windows/navegador no tiene ubicación activa. Activa Servicios de ubicación o elige una ciudad.';
+  }
+  return 'No pudimos obtener tu ubicación. Revisa permisos del sitio o elige una ciudad.';
+}
+
+function pedirPosicion(opciones: PositionOptions): Promise<GeolocationPosition> {
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(resolve, reject, opciones);
+  });
 }
 
 export function useGeolocalizacion(lugares: Lugar[] = []) {
   const [estado, setEstado] = useState<EstadoGps>(INICIAL);
 
   const limpiar = useCallback(() => setEstado(INICIAL), []);
+  const limpiarError = useCallback(
+    () => setEstado((s) => ({ ...s, error: null })),
+    [],
+  );
 
   const ubicarme = useCallback(async (): Promise<LugarCercano | null> => {
     if (!('geolocation' in navigator)) {
@@ -96,13 +111,25 @@ export function useGeolocalizacion(lugares: Lugar[] = []) {
     let lat: number;
     let lon: number;
     try {
-      const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(resolve, reject, {
+      // 1) Rápido con caché; 2) si falla, GPS de alta precisión.
+      let pos: GeolocationPosition;
+      try {
+        pos = await pedirPosicion({
           enableHighAccuracy: false,
-          timeout: 12_000,
+          timeout: 8_000,
           maximumAge: 300_000,
         });
-      });
+      } catch (primero) {
+        const code = typeof primero === 'object' && primero && 'code' in primero
+          ? Number((primero as { code: number }).code)
+          : NaN;
+        if (code === GEO_DENIED) throw primero;
+        pos = await pedirPosicion({
+          enableHighAccuracy: true,
+          timeout: 20_000,
+          maximumAge: 0,
+        });
+      }
       lat = pos.coords.latitude;
       lon = pos.coords.longitude;
     } catch (err) {
@@ -146,5 +173,5 @@ export function useGeolocalizacion(lugares: Lugar[] = []) {
     return cercano;
   }, [lugares]);
 
-  return { ...estado, ubicarme, limpiar };
+  return { ...estado, ubicarme, limpiar, limpiarError };
 }
