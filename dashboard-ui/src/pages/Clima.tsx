@@ -162,13 +162,12 @@ export default function Clima() {
             {gps.permisoBloqueado && (
               <ol className="list-decimal space-y-1 pl-4 text-xs text-amber-900/90 dark:text-amber-100/90">
                 <li>
-                  Pega en la barra: <code className="rounded bg-black/10 px-1 dark:bg-white/10">chrome://settings/content/location</code>
+                  Si el sitio ya está en «Pueden ver tu ubicación»: <strong>Ctrl+Shift+R</strong> en esta pestaña y pulsa el botón otra vez
                 </li>
-                <li>En «No permitidos», elimina <strong>clima-plataforma.vercel.app</strong></li>
-                <li>Recarga → Usar mi ubicación → <strong>Permitir</strong> (no Bloquear)</li>
                 <li>
-                  Si falla: Windows → Privacidad → Ubicación → ON, y permitir <strong>Google Chrome</strong>
+                  Si no: <code className="rounded bg-black/10 px-1 dark:bg-white/10">chrome://settings/content/location</code> → quitar de «No permitidos»
                 </li>
+                <li>Windows → Privacidad → Ubicación → ON y permitir <strong>Google Chrome</strong></li>
               </ol>
             )}
           </div>

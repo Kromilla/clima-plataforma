@@ -12,7 +12,7 @@ import {
 export type EstadoGps = {
   cargando: boolean;
   error: string | null;
-  /** true = Chrome ya bloqueó el sitio; hay que «Restablecer permiso». */
+  /** true = Chrome aún reporta denied; si ya está en «Pueden ver», recarga/reintenta. */
   permisoBloqueado: boolean;
   coords: { lat: number; lon: number } | null;
   cercano: LugarCercano | null;
@@ -33,7 +33,10 @@ const GEO_UNAVAILABLE = 2;
 const GEO_TIMEOUT = 3;
 
 const MSG_DENIED =
-  'Chrome bloqueó este sitio (no falta permiso del servidor). Abre chrome://settings/content/location → quita clima-plataforma.vercel.app de «No permitidos» → recarga → Usar mi ubicación → Permitir.';
+  'Chrome aún bloquea este sitio. chrome://settings/content/location → mueve clima-plataforma.vercel.app a «Pueden ver tu ubicación» → recarga esta pestaña → Usar mi ubicación.';
+
+const MSG_GRANTED_STUCK =
+  'Permiso OK en Chrome, pero no llegó la posición. Recarga (Ctrl+Shift+R), pulsa «Usar mi ubicación» otra vez. Si falla: Windows → Privacidad → Ubicación → ON y permitir Google Chrome.';
 
 function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const r = 6371;
@@ -61,11 +64,18 @@ function cercanoLocal(lat: number, lon: number, lugares: Lugar[]): LugarCercano 
   return { ...mejor, distancia_km: Math.round(mejorKm * 10) / 10 };
 }
 
-function mensajeErrorGeo(err: unknown): { texto: string; bloqueado: boolean } {
+function mensajeErrorGeo(
+  err: unknown,
+  permisoActual: PermissionState | 'unknown',
+): { texto: string; bloqueado: boolean } {
   const code = typeof err === 'object' && err && 'code' in err
     ? Number((err as { code: number }).code)
     : NaN;
   if (code === GEO_DENIED) {
+    // Settings ya en «Pueden ver» pero PositionError 1 → UI stale / Windows
+    if (permisoActual === 'granted') {
+      return { texto: MSG_GRANTED_STUCK, bloqueado: false };
+    }
     return { texto: MSG_DENIED, bloqueado: true };
   }
   if (code === GEO_TIMEOUT) {
@@ -76,7 +86,7 @@ function mensajeErrorGeo(err: unknown): { texto: string; bloqueado: boolean } {
   }
   if (code === GEO_UNAVAILABLE) {
     return {
-      texto: 'Windows no tiene ubicación activa (Configuración → Privacidad → Ubicación). O elige ciudad arriba.',
+      texto: 'Windows no entregó ubicación (Configuración → Privacidad → Ubicación → ON, permitir Chrome). O elige ciudad arriba.',
       bloqueado: false,
     };
   }
@@ -111,43 +121,61 @@ export function useGeolocalizacion(lugares: Lugar[] = []) {
     [],
   );
 
-  // Chrome: denied es sticky. Marcar flag en silencio; limpiar banner si Restablecer.
-  // No mostrar error al cargar (el clima por ciudad ya funciona).
+  const sincronizarPermiso = useCallback(async () => {
+    const st = await estadoPermisoGeo();
+    if (st === 'denied') {
+      setEstado((s) => ({ ...s, permisoBloqueado: true }));
+      return st;
+    }
+    // granted | prompt | unknown → no dejar banner/botón «bloqueada» pegado
+    setEstado((s) => (
+      s.permisoBloqueado || (s.error != null && s.error === MSG_DENIED)
+        ? { ...s, permisoBloqueado: false, error: null }
+        : s.permisoBloqueado
+          ? { ...s, permisoBloqueado: false }
+          : s
+    ));
+    return st;
+  }, []);
+
+  // Al montar, al volver a la pestaña (cambiaste settings en otra) y onchange.
   useEffect(() => {
     let vivo = true;
     let status: PermissionStatus | null = null;
 
-    const aplicar = (st: PermissionState) => {
+    const sync = () => {
       if (!vivo) return;
-      if (st === 'denied') {
-        setEstado((s) => ({ ...s, permisoBloqueado: true }));
-        return;
-      }
-      // prompt | granted → quitar aviso viejo tras Restablecer
-      setEstado((s) => (
-        s.permisoBloqueado || s.error
-          ? { ...s, permisoBloqueado: false, error: null }
-          : s
-      ));
+      void sincronizarPermiso();
     };
 
     void (async () => {
       try {
-        if (!navigator.permissions?.query) return;
-        status = await navigator.permissions.query({ name: 'geolocation' });
-        if (!vivo) return;
-        aplicar(status.state);
-        status.onchange = () => aplicar(status!.state);
+        if (navigator.permissions?.query) {
+          status = await navigator.permissions.query({ name: 'geolocation' });
+          if (!vivo) return;
+          void sincronizarPermiso();
+          status.onchange = sync;
+        } else {
+          sync();
+        }
       } catch {
-        /* Permissions API no disponible */
+        sync();
       }
     })();
+
+    const onVis = () => {
+      if (document.visibilityState === 'visible') sync();
+    };
+    window.addEventListener('focus', sync);
+    document.addEventListener('visibilitychange', onVis);
 
     return () => {
       vivo = false;
       if (status) status.onchange = null;
+      window.removeEventListener('focus', sync);
+      document.removeEventListener('visibilitychange', onVis);
     };
-  }, []);
+  }, [sincronizarPermiso]);
 
   const ubicarme = useCallback(async (): Promise<LugarCercano | null> => {
     if (!('geolocation' in navigator)) {
@@ -170,7 +198,8 @@ export function useGeolocalizacion(lugares: Lugar[] = []) {
       return null;
     }
 
-    const permiso = await estadoPermisoGeo();
+    // Releer permiso fresco (settings en otra pestaña no siempre dispara onchange).
+    const permiso = await sincronizarPermiso();
     if (permiso === 'denied') {
       setEstado((s) => ({
         ...s,
@@ -190,24 +219,24 @@ export function useGeolocalizacion(lugares: Lugar[] = []) {
       try {
         pos = await pedirPosicion({
           enableHighAccuracy: false,
-          timeout: 8_000,
-          maximumAge: 300_000,
+          timeout: 12_000,
+          maximumAge: 60_000,
         });
       } catch (primero) {
         const code = typeof primero === 'object' && primero && 'code' in primero
           ? Number((primero as { code: number }).code)
           : NaN;
-        if (code === GEO_DENIED) throw primero;
+        if (code === GEO_DENIED && permiso !== 'granted') throw primero;
         pos = await pedirPosicion({
           enableHighAccuracy: true,
-          timeout: 20_000,
+          timeout: 25_000,
           maximumAge: 0,
         });
       }
       lat = pos.coords.latitude;
       lon = pos.coords.longitude;
     } catch (err) {
-      const { texto, bloqueado } = mensajeErrorGeo(err);
+      const { texto, bloqueado } = mensajeErrorGeo(err, permiso);
       setEstado((s) => ({
         ...s,
         cargando: false,
@@ -249,7 +278,7 @@ export function useGeolocalizacion(lugares: Lugar[] = []) {
       etiqueta: etiqueta || cercano.nombre,
     });
     return cercano;
-  }, [lugares]);
+  }, [lugares, sincronizarPermiso]);
 
   return { ...estado, ubicarme, limpiar, limpiarError };
 }
