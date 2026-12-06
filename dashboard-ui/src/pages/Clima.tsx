@@ -153,7 +153,16 @@ export default function Clima() {
                      bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200"
           role="alert"
         >
-          <p className="min-w-0 flex-1">{gps.error}</p>
+          <div className="min-w-0 flex-1 space-y-2">
+            <p>{gps.error}</p>
+            {gps.permisoBloqueado && (
+              <ol className="list-decimal space-y-1 pl-4 text-xs text-amber-900/90 dark:text-amber-100/90">
+                <li>Candado (o tunelito) a la izquierda de la URL</li>
+                <li>Ubicación → <strong>Restablecer permiso</strong></li>
+                <li>Pulsa otra vez «Usar mi ubicación» → <strong>Permitir</strong></li>
+              </ol>
+            )}
+          </div>
           <button
             type="button"
             onClick={gps.limpiarError}

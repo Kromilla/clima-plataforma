@@ -1,7 +1,7 @@
 /**
  * Geolocalización del navegador → capital monitoreada más cercana.
  */
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   fetchLugarCercano,
   fetchNombreUbicacion,
@@ -12,6 +12,8 @@ import {
 export type EstadoGps = {
   cargando: boolean;
   error: string | null;
+  /** true = Chrome ya bloqueó el sitio; hay que «Restablecer permiso». */
+  permisoBloqueado: boolean;
   coords: { lat: number; lon: number } | null;
   cercano: LugarCercano | null;
   etiqueta: string;
@@ -20,15 +22,18 @@ export type EstadoGps = {
 const INICIAL: EstadoGps = {
   cargando: false,
   error: null,
+  permisoBloqueado: false,
   coords: null,
   cercano: null,
   etiqueta: '',
 };
 
-/** Códigos W3C (no usar err.PERMISSION_DENIED: a veces no viene en la instancia). */
 const GEO_DENIED = 1;
 const GEO_UNAVAILABLE = 2;
 const GEO_TIMEOUT = 3;
+
+const MSG_DENIED =
+  'Chrome bloqueó la ubicación en este sitio. Candado → Ubicación → Restablecer permiso → vuelve a pulsar «Usar mi ubicación» y elige Permitir.';
 
 function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const r = 6371;
@@ -56,20 +61,29 @@ function cercanoLocal(lat: number, lon: number, lugares: Lugar[]): LugarCercano 
   return { ...mejor, distancia_km: Math.round(mejorKm * 10) / 10 };
 }
 
-function mensajeErrorGeo(err: unknown): string {
+function mensajeErrorGeo(err: unknown): { texto: string; bloqueado: boolean } {
   const code = typeof err === 'object' && err && 'code' in err
     ? Number((err as { code: number }).code)
     : NaN;
   if (code === GEO_DENIED) {
-    return 'Permiso de ubicación denegado. En el candado de la barra de dirección permite Ubicación, o elige ciudad arriba.';
+    return { texto: MSG_DENIED, bloqueado: true };
   }
   if (code === GEO_TIMEOUT) {
-    return 'La ubicación tardó demasiado. Reintenta o elige una ciudad.';
+    return {
+      texto: 'La ubicación tardó demasiado. Reintenta o elige una ciudad arriba.',
+      bloqueado: false,
+    };
   }
   if (code === GEO_UNAVAILABLE) {
-    return 'Windows/navegador no tiene ubicación activa. Activa Servicios de ubicación o elige una ciudad.';
+    return {
+      texto: 'Windows no tiene ubicación activa (Configuración → Privacidad → Ubicación). O elige ciudad arriba.',
+      bloqueado: false,
+    };
   }
-  return 'No pudimos obtener tu ubicación. Revisa permisos del sitio o elige una ciudad.';
+  return {
+    texto: 'No pudimos obtener tu ubicación. Revisa permisos del sitio o elige una ciudad.',
+    bloqueado: false,
+  };
 }
 
 function pedirPosicion(opciones: PositionOptions): Promise<GeolocationPosition> {
@@ -78,20 +92,45 @@ function pedirPosicion(opciones: PositionOptions): Promise<GeolocationPosition> 
   });
 }
 
+async function estadoPermisoGeo(): Promise<PermissionState | 'unknown'> {
+  try {
+    if (!navigator.permissions?.query) return 'unknown';
+    const st = await navigator.permissions.query({ name: 'geolocation' });
+    return st.state;
+  } catch {
+    return 'unknown';
+  }
+}
+
 export function useGeolocalizacion(lugares: Lugar[] = []) {
   const [estado, setEstado] = useState<EstadoGps>(INICIAL);
 
   const limpiar = useCallback(() => setEstado(INICIAL), []);
   const limpiarError = useCallback(
-    () => setEstado((s) => ({ ...s, error: null })),
+    () => setEstado((s) => ({ ...s, error: null, permisoBloqueado: false })),
     [],
   );
+
+  // Si el sitio ya tiene denegado, avisar sin esperar al click (Chrome no vuelve a preguntar).
+  useEffect(() => {
+    let vivo = true;
+    void estadoPermisoGeo().then((st) => {
+      if (!vivo || st !== 'denied') return;
+      setEstado((s) => ({
+        ...s,
+        permisoBloqueado: true,
+        error: s.error ?? MSG_DENIED,
+      }));
+    });
+    return () => { vivo = false; };
+  }, []);
 
   const ubicarme = useCallback(async (): Promise<LugarCercano | null> => {
     if (!('geolocation' in navigator)) {
       setEstado((s) => ({
         ...s,
         error: 'Tu navegador no permite geolocalización.',
+        permisoBloqueado: false,
         cargando: false,
       }));
       return null;
@@ -101,17 +140,28 @@ export function useGeolocalizacion(lugares: Lugar[] = []) {
       setEstado((s) => ({
         ...s,
         error: 'La ubicación solo funciona en HTTPS (o localhost).',
+        permisoBloqueado: false,
         cargando: false,
       }));
       return null;
     }
 
-    setEstado((s) => ({ ...s, cargando: true, error: null }));
+    const permiso = await estadoPermisoGeo();
+    if (permiso === 'denied') {
+      setEstado((s) => ({
+        ...s,
+        cargando: false,
+        permisoBloqueado: true,
+        error: MSG_DENIED,
+      }));
+      return null;
+    }
+
+    setEstado((s) => ({ ...s, cargando: true, error: null, permisoBloqueado: false }));
 
     let lat: number;
     let lon: number;
     try {
-      // 1) Rápido con caché; 2) si falla, GPS de alta precisión.
       let pos: GeolocationPosition;
       try {
         pos = await pedirPosicion({
@@ -133,12 +183,14 @@ export function useGeolocalizacion(lugares: Lugar[] = []) {
       lat = pos.coords.latitude;
       lon = pos.coords.longitude;
     } catch (err) {
+      const { texto, bloqueado } = mensajeErrorGeo(err);
       setEstado((s) => ({
         ...s,
         cargando: false,
         coords: null,
         cercano: null,
-        error: mensajeErrorGeo(err),
+        error: texto,
+        permisoBloqueado: bloqueado,
       }));
       return null;
     }
@@ -154,6 +206,7 @@ export function useGeolocalizacion(lugares: Lugar[] = []) {
       setEstado({
         cargando: false,
         error: 'Ubicación obtenida, pero no hay ciudades cargadas. Recarga la página.',
+        permisoBloqueado: false,
         coords: { lat, lon },
         cercano: null,
         etiqueta: 'Tu ubicación',
@@ -166,6 +219,7 @@ export function useGeolocalizacion(lugares: Lugar[] = []) {
     setEstado({
       cargando: false,
       error: null,
+      permisoBloqueado: false,
       coords: { lat, lon },
       cercano,
       etiqueta: etiqueta || cercano.nombre,
