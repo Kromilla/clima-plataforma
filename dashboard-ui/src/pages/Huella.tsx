@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import {
   Car, Plane, Home, Utensils,
   Leaf, TreeDeciduous, ArrowRight, RotateCcw, Download,
@@ -34,15 +34,34 @@ function NumberInput({
 }: {
   label: string; value: number; onChange: (v: number) => void; unit?: string; min?: number;
 }) {
+  // Draft en texto: permite escribir "1." o "0.5" sin que React recorte el punto.
+  const [draft, setDraft] = useState(() => (value === 0 ? '' : String(value)));
+
+  useEffect(() => {
+    const parsed = draft === '' || draft === '.' ? 0 : Number(draft);
+    if (!Number.isNaN(parsed) && parsed === value) return;
+    setDraft(value === 0 ? '' : String(value));
+  }, [value]); // eslint-disable-line react-hooks/exhaustive-deps -- solo reacciona a resets del padre
+
   return (
     <label className="flex flex-col gap-1">
       <span className="text-xs text-muted">{label}</span>
       <div className="flex items-center gap-2 rounded-xl border border-line bg-surface-soft px-3 py-2 transition-colors focus-within:border-brand/50">
         <input
-          type="number"
-          min={min}
-          value={value || ''}
-          onChange={(e) => onChange(Math.max(min, Number(e.target.value) || 0))}
+          type="text"
+          inputMode="decimal"
+          value={draft}
+          onChange={(e) => {
+            const raw = e.target.value.replace(',', '.');
+            if (raw !== '' && !/^\d*\.?\d*$/.test(raw)) return;
+            setDraft(raw);
+            if (raw === '' || raw === '.') {
+              onChange(min);
+              return;
+            }
+            const n = Number(raw);
+            if (!Number.isNaN(n)) onChange(Math.max(min, n));
+          }}
           className="w-full bg-transparent text-sm text-heading placeholder:text-muted focus:outline-none"
           placeholder="0"
           aria-label={label}

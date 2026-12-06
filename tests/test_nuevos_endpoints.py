@@ -300,6 +300,69 @@ def test_telegram_cmd_ciudad_cambia_lugar_y_cmd_historial_lee_alertas(monkeypatc
     assert "62.0 µg/m³" in msg
 
 
+def test_telegram_cmd_ciudad_escapa_markdown_en_consulta_invalida(monkeypatch, tmp_path):
+    import storage as st
+    from telegram_handlers import cmd_ciudad
+
+    db = str(tmp_path / "tg_md.db")
+    st.inicializar_bd(db)
+    monkeypatch.setattr(st, "_db_path", lambda: db)
+
+    update = MagicMock()
+    update.effective_chat.id = 42
+    update.message.reply_text = AsyncMock()
+    context = MagicMock()
+    context.args = ["foo_bar*baz"]
+
+    asyncio.run(cmd_ciudad(update, context))
+    msg = update.message.reply_text.await_args[0][0]
+    assert "foo\\_bar\\*baz" in msg
+    assert update.message.reply_text.await_args.kwargs.get("reply_markup") is not None
+
+
+def test_telegram_cmd_start_pide_ciudad_si_no_hay_config(monkeypatch, tmp_path):
+    import storage as st
+    from telegram_handlers import cmd_start, ciudad_configurada
+
+    db = str(tmp_path / "tg_start.db")
+    st.inicializar_bd(db)
+    monkeypatch.setattr(st, "_db_path", lambda: db)
+
+    update = MagicMock()
+    update.effective_chat.id = 7
+    update.message.reply_text = AsyncMock()
+    context = MagicMock()
+
+    assert ciudad_configurada("7") is False
+    asyncio.run(cmd_start(update, context))
+    msg = update.message.reply_text.await_args[0][0]
+    assert "Elige tu ciudad" in msg
+    assert update.message.reply_text.await_args.kwargs.get("reply_markup") is not None
+
+
+def test_telegram_callback_elige_ciudad(monkeypatch, tmp_path):
+    import storage as st
+    from telegram_handlers import callback_elegir_ciudad, ciudad_configurada, lugar_para_chat
+
+    db = str(tmp_path / "tg_cb.db")
+    st.inicializar_bd(db)
+    monkeypatch.setattr(st, "_db_path", lambda: db)
+
+    query = MagicMock()
+    query.data = "ciudad:bogota"
+    query.answer = AsyncMock()
+    query.edit_message_text = AsyncMock()
+    query.message.chat_id = 55
+    update = MagicMock()
+    update.callback_query = query
+    context = MagicMock()
+
+    asyncio.run(callback_elegir_ciudad(update, context))
+    assert ciudad_configurada("55") is True
+    assert lugar_para_chat("55") == "bogota"
+    assert "Bogotá" in query.edit_message_text.await_args[0][0]
+
+
 # ── Tests /api/incendios con Fallback de Feed Abierto ─────────────────────────
 
 def test_api_incendios_fallback_exitoso(client, monkeypatch):

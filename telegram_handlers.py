@@ -15,9 +15,9 @@ import logging
 import unicodedata
 from datetime import datetime
 
-from telegram import Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ParseMode
-from telegram.ext import Application, CommandHandler, ContextTypes
+from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
 
 import storage
 from alerts import formato_estado
@@ -28,6 +28,20 @@ from sources.openmeteo_aire import obtener_ultimo as openmeteo_obtener
 from sources.registry import lugar_efectivo, por_id
 
 logger = logging.getLogger(__name__)
+
+_CIUDAD_CALLBACK_PREFIX = "ciudad:"
+
+
+def _escape_md(texto: str) -> str:
+    """Escapa caracteres especiales del Markdown legacy de Telegram."""
+    return (
+        str(texto)
+        .replace("\\", "\\\\")
+        .replace("*", "\\*")
+        .replace("_", "\\_")
+        .replace("`", "\\`")
+        .replace("[", "\\[")
+    )
 
 
 def _normalizar_texto(texto: str) -> str:
@@ -66,6 +80,12 @@ def lugar_con_id(lugar_id: str) -> dict:
     return lugar
 
 
+def ciudad_configurada(chat_id: str) -> bool:
+    """True solo si el chat eligió ciudad (no el default implícito)."""
+    raw = _leer_config_seguro(f"ciudad:{chat_id}")
+    return raw in LUGARES
+
+
 def lugar_para_chat(chat_id: str) -> str:
     raw = _leer_config_seguro(f"ciudad:{chat_id}")
     return raw if raw in LUGARES else DEFAULT_LUGAR
@@ -86,6 +106,34 @@ def _historial_alertas_chat(chat_id: str) -> list[dict]:
         return datos if isinstance(datos, list) else []
     except (ValueError, TypeError):
         return []
+
+
+def _teclado_ciudades() -> InlineKeyboardMarkup:
+    """Botones 2 por fila para elegir ciudad en el onboarding."""
+    filas: list[list[InlineKeyboardButton]] = []
+    fila: list[InlineKeyboardButton] = []
+    for cid, datos in LUGARES.items():
+        nombre = datos["nombre"].split(",")[0]
+        fila.append(
+            InlineKeyboardButton(nombre, callback_data=f"{_CIUDAD_CALLBACK_PREFIX}{cid}")
+        )
+        if len(fila) == 2:
+            filas.append(fila)
+            fila = []
+    if fila:
+        filas.append(fila)
+    return InlineKeyboardMarkup(filas)
+
+
+def _texto_comandos() -> str:
+    return (
+        "Comandos:\n"
+        "• `/estado [ciudad]` — Ver la situación ahora\n"
+        "• `/ciudad` — Cambiar ciudad (botones o nombre)\n"
+        "• `/umbral N` — Umbral de alerta (ej. `/umbral 35`)\n"
+        "• `/historial [n]` — Últimas alertas\n"
+        "• `/ayuda` — Más información"
+    )
 
 
 def obtener_aire(lugar_id: str):
@@ -126,20 +174,59 @@ def extras_estado(lugar_id: str) -> str:
 
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     chat_id = str(update.effective_chat.id)
+    ya_elige = await asyncio.to_thread(ciudad_configurada, chat_id)
+
+    if not ya_elige:
+        texto = (
+            "🌤️ *¡Bienvenido a ClimaBot!*\n\n"
+            "Alertas de calidad del aire e incendios para tu ciudad en Colombia. "
+            "Datos abiertos; nunca fingimos que un dato viejo sea en vivo.\n\n"
+            "👉 *Elige tu ciudad* con un botón (o usa `/ciudad bogota`):"
+        )
+        await update.message.reply_text(
+            texto,
+            parse_mode=ParseMode.MARKDOWN,
+            reply_markup=_teclado_ciudades(),
+        )
+        return
+
     lugar_id = await asyncio.to_thread(lugar_para_chat, chat_id)
     nombre = LUGARES[lugar_id]["nombre"]
     texto = (
-        f"🌤️ *¡Bienvenido a ClimaBot — {nombre}!*\n\n"
-        f"Monitoreo de calidad del aire, clima y energía para {nombre}.\n\n"
-        "Comandos disponibles:\n"
-        "• `/estado [ciudad]` — Ver la situación ahora\n"
-        "• `/ciudad [nombre]` — Elegir tu ciudad monitoreada\n"
-        "• `/umbral N` — Cambiar tu umbral de alerta (ej. `/umbral 35`)\n"
-        "• `/historial [n]` — Últimas alertas registradas\n"
-        "• `/ayuda` — Más información\n\n"
-        "ℹ️ Los datos de aire provienen del modelo Copernicus CAMS."
+        f"🌤️ *¡Hola de nuevo — {nombre}!*\n\n"
+        f"Monitoreo de aire, clima y energía para {nombre}.\n\n"
+        f"{_texto_comandos()}\n\n"
+        "ℹ️ Aire: modelo Copernicus CAMS (Open-Meteo)."
     )
     await update.message.reply_text(texto, parse_mode=ParseMode.MARKDOWN)
+
+
+async def callback_elegir_ciudad(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Callback de los botones del teclado de ciudades."""
+    query = update.callback_query
+    if query is None:
+        return
+    await query.answer()
+
+    data = query.data or ""
+    if not data.startswith(_CIUDAD_CALLBACK_PREFIX):
+        return
+
+    cid = data[len(_CIUDAD_CALLBACK_PREFIX):]
+    if cid not in LUGARES:
+        await query.edit_message_text("❌ Ciudad no válida. Usa `/ciudad` para ver la lista.")
+        return
+
+    chat_id = str(query.message.chat_id)
+    await asyncio.to_thread(storage.guardar_config, f"ciudad:{chat_id}", cid)
+    nombre = LUGARES[cid]["nombre"]
+    await query.edit_message_text(
+        f"✅ Ciudad configurada: *{nombre}*\n\n"
+        "Usa `/estado` para ver el aire ahora.\n"
+        "Te aviso si el PM2.5 o un incendio cercano se ponen feos.\n\n"
+        f"{_texto_comandos()}",
+        parse_mode=ParseMode.MARKDOWN,
+    )
 
 
 async def cmd_ciudad(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -147,14 +234,16 @@ async def cmd_ciudad(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     chat_id = str(update.effective_chat.id)
     if not context.args:
         actual = await asyncio.to_thread(lugar_para_chat, chat_id)
-        lista = "\n".join(
-            f"• `{cid}` — {datos['nombre'].split(',')[0]}"
-            for cid, datos in LUGARES.items()
+        configurada = await asyncio.to_thread(ciudad_configurada, chat_id)
+        prefijo = (
+            f"📍 Tu ciudad actual es *{LUGARES[actual]['nombre']}* (`{actual}`).\n\n"
+            if configurada
+            else "📍 Todavía no elegiste ciudad. Toca un botón o escribe `/ciudad bogota`:\n\n"
         )
         await update.message.reply_text(
-            f"📍 Tu ciudad actual es *{LUGARES[actual]['nombre']}* (`{actual}`).\n\n"
-            f"Para cambiarla usa `/ciudad bogota` (o el nombre):\n{lista}",
+            prefijo + "Ciudades disponibles:",
             parse_mode=ParseMode.MARKDOWN,
+            reply_markup=_teclado_ciudades(),
         )
         return
 
@@ -163,8 +252,10 @@ async def cmd_ciudad(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     if nuevo is None:
         disponibles = ", ".join(f"`{cid}`" for cid in LUGARES)
         await update.message.reply_text(
-            f"❌ Ciudad no reconocida: _{consulta}_.\nDisponibles: {disponibles}",
+            f"❌ Ciudad no reconocida: `{_escape_md(consulta)}`.\n"
+            f"Disponibles: {disponibles}",
             parse_mode=ParseMode.MARKDOWN,
+            reply_markup=_teclado_ciudades(),
         )
         return
 
@@ -185,9 +276,16 @@ async def cmd_estado(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
             await update.message.reply_text(
                 f"❌ Ciudad no encontrada. Disponibles: {disponibles}",
                 parse_mode=ParseMode.MARKDOWN,
+                reply_markup=_teclado_ciudades(),
             )
             return
     else:
+        if not await asyncio.to_thread(ciudad_configurada, chat_id):
+            await update.message.reply_text(
+                "📍 Primero elige tu ciudad:",
+                reply_markup=_teclado_ciudades(),
+            )
+            return
         lugar_id = await asyncio.to_thread(lugar_para_chat, chat_id)
 
     umbral = await asyncio.to_thread(umbral_para_chat, chat_id)
@@ -323,19 +421,21 @@ async def cmd_historial(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
 
 async def cmd_ayuda(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     chat_id = str(update.effective_chat.id)
-    lugar_id = await asyncio.to_thread(lugar_para_chat, chat_id)
-    nombre = LUGARES[lugar_id]["nombre"]
+    configurada = await asyncio.to_thread(ciudad_configurada, chat_id)
+    if configurada:
+        lugar_id = await asyncio.to_thread(lugar_para_chat, chat_id)
+        nombre = LUGARES[lugar_id]["nombre"]
+        cabecera = f"🌤️ *ClimaBot — {nombre}*\n\n"
+    else:
+        cabecera = "🌤️ *ClimaBot*\n\nTodavía no elegiste ciudad: usa `/ciudad`.\n\n"
+
     texto = (
-        f"🌤️ *ClimaBot — {nombre}*\n\n"
-        "*Comandos:*\n"
-        "• `/estado [ciudad]` — Situación actual\n"
-        "• `/ciudad [nombre]` — Elegir ciudad por defecto\n"
-        "• `/umbral N` — Cambiar umbral de alerta\n"
-        "• `/historial [n]` — Últimas alertas (default 5)\n"
-        "• `/ayuda` — Esta ayuda\n\n"
+        f"{cabecera}"
+        f"{_texto_comandos()}\n\n"
         "*Fuentes:*\n"
         "• Aire: modelo Copernicus CAMS (Open-Meteo)\n"
-        "• Clima: Open-Meteo · Energía: XM\n\n"
+        "• Clima: Open-Meteo · Energía: XM\n"
+        "• Incendios: NASA FIRMS\n\n"
         "*Escala PM2.5:*\n"
         "🟢 0-12 Buena · 🟡 12-35 Moderada · 🟠 35-55 Dañina grupos sensibles\n"
         "🔴 55-150 Dañina · 🟣 150-250 Muy dañina · ⚫ >250 Peligrosa"
@@ -356,4 +456,5 @@ def registrar(app: Application) -> None:
     app.add_handler(CommandHandler("umbral", cmd_umbral))
     app.add_handler(CommandHandler("historial", cmd_historial))
     app.add_handler(CommandHandler("ayuda", cmd_ayuda))
+    app.add_handler(CallbackQueryHandler(callback_elegir_ciudad, pattern=r"^ciudad:"))
     app.add_error_handler(cmd_error)

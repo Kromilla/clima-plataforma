@@ -111,6 +111,15 @@ def test_resumen_con_pocas_lecturas_no_se_presenta_como_oficial():
     assert "no es el índice oficial" in resumen["nota"]
 
 
+def test_resumen_oficial_con_18_lecturas_usa_n_en_la_nota():
+    """Con 18–23 lecturas la base es oficial, pero la nota debe decir n, no '24'."""
+    resumen = resumen_pm25([10.0] * 18)
+    assert resumen["base"] == "promedio_24h"
+    assert resumen["n_lecturas"] == 18
+    assert "18 lecturas" in resumen["nota"]
+    assert "24 lecturas" not in resumen["nota"]
+
+
 def test_resumen_de_24_horas_usa_el_promedio():
     resumen = resumen_pm25([0.0] * 12 + [12.0] * 12)
     assert resumen["base"] == "promedio_24h"
