@@ -73,9 +73,12 @@ def _webhook_secret() -> str:
     if explicito and re.fullmatch(r"[A-Za-z0-9_-]{1,256}", explicito):
         return explicito
     if explicito:
-        logger.warning(
-            "TELEGRAM_WEBHOOK_SECRET no cumple el formato de Telegram; "
-            "se usa el derivado del token."
+        # No usamos el valor inválido: Telegram lo rechazaría o quedaría
+        # desfasado respecto a set_webhook. Mejor derivar y avisar en alto.
+        logger.error(
+            "TELEGRAM_WEBHOOK_SECRET tiene caracteres inválidos "
+            "(solo A-Za-z0-9_- , máx 256). Se ignora y se usa el derivado "
+            "del token — revisa el secreto configurado en BotFather/Render."
         )
     return hashlib.sha256(cfg.TELEGRAM_BOT_TOKEN.encode()).hexdigest()
 
@@ -505,11 +508,14 @@ def obtener_incendios(
         lugar = LUGARES[lugar_id].copy()
         lugar["_id"] = lugar_id
 
+    dias_efectivos = dias
     try:
         focos = firms.obtener_focos(lugar, dias=dias)
     except (firms.FirmsSinClave, firms.FirmsSinDatos) as exc:
         try:
             focos = firms.obtener_focos_feed_abierto(lugar, dias=dias)
+            # El CSV abierto solo tiene ventanas 1 / 2 / 7 días.
+            dias_efectivos = 1 if dias <= 1 else (2 if dias <= 2 else 7)
         except Exception:
             if isinstance(exc, firms.FirmsSinClave):
                 return {
@@ -533,7 +539,7 @@ def obtener_incendios(
         "mensaje": None,
         "centro": {"lat": lugar["lat"], "lon": lugar["lon"]},
         "bbox": lugar["bbox"],
-        "dias": dias,
+        "dias": dias_efectivos,
         "focos": [
             {
                 "lat": f.lat,

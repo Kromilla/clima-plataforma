@@ -42,6 +42,7 @@ Ya creado. Solo necesitas la cadena de conexión:
    | `DATABASE_URL` | la URI del Session pooler de Supabase (con tu password) |
    | `TELEGRAM_BOT_TOKEN` | tu token de @BotFather |
    | `TELEGRAM_CHAT_ID` | tu chat id |
+   | `TELEGRAM_BOT_USERNAME` | *(recomendado)* username del bot sin `@` — alimenta el CTA del dashboard (`GET /api/bot`) |
    | `FIRMS_MAP_KEY` | *(opcional)* clave de NASA FIRMS |
 5. **Apply** → Render construye y despliega.
 6. Cuando termine, copia la URL de la API: algo como
@@ -84,6 +85,7 @@ El recolector corre como workflow programado (ya está en el repo:
    | Variable | Valor |
    |---|---|
    | `VITE_API_URL` | la URL de Render, ej. `https://climabot-api.onrender.com` |
+   | `VITE_TELEGRAM_BOT_URL` | *(opcional)* `https://t.me/TuBot` — si falta, el CTA usa `GET /api/bot` |
 5. **Deploy**. Vercel te da la URL pública del dashboard 🎉
 
 ---

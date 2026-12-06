@@ -7,6 +7,7 @@ import { useLugar } from '../LugarContext';
 import { useFetch } from '../useFetch';
 import MetricCard from '../components/MetricCard';
 import AvisoBackend from '../components/AvisoBackend';
+import BotonCompartir from '../components/BotonCompartir';
 import HeroBot from '../components/HeroBot';
 import PageHeader from '../components/PageHeader';
 import TrendChartCard from '../components/TrendChartCard';
@@ -42,14 +43,29 @@ export default function AirQuality() {
   const aire = datos?.actual[FUENTE_AIRE] ?? null;
   const clima = datos?.actual[FUENTE_CLIMA] ?? null;
   const nombreLugar = lugares.find((l) => l.id === lugarId)?.nombre ?? '';
+  const ciudadCorta = nombreLugar ? nombreLugar.split(',')[0] : 'Colombia';
   const totalLecturas = datos?.historial?.length || 24;
+
+  const textoCompartir = aire
+    ? [
+        `ClimaBot · ${ciudadCorta}`,
+        `PM2.5: ${aire.valor.toFixed(1)} ${aire.unidad} (${aire.etiqueta_procedencia}, ${aire.antiguedad_texto})`,
+        aire.ica
+          ? `ICA ${aire.ica.valor} — ${aire.ica.categoria}`
+          : null,
+      ].filter(Boolean).join('\n')
+    : `Monitoreo de aire en ${ciudadCorta} con ClimaBot`;
 
   return (
     <div>
-      <HeroBot />
+      <HeroBot lugarId={lugarId} />
 
       <div id="datos-aire">
-        <PageHeader titulo="Aire y Clima" subtitulo={nombreLugar || '…'} />
+        <PageHeader
+          titulo="Aire y Clima"
+          subtitulo={nombreLugar || '…'}
+          acciones={aire ? <BotonCompartir texto={textoCompartir} /> : undefined}
+        />
       </div>
 
       {error && (

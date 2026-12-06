@@ -174,6 +174,22 @@ def extras_estado(lugar_id: str) -> str:
 
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     chat_id = str(update.effective_chat.id)
+
+    # Deep link: t.me/Bot?start=bogota → /start bogota
+    if context.args:
+        elegido = resolver_lugar(context.args[0])
+        if elegido is not None:
+            await asyncio.to_thread(storage.guardar_config, f"ciudad:{chat_id}", elegido)
+            nombre = LUGARES[elegido]["nombre"]
+            await update.message.reply_text(
+                f"✅ Ciudad configurada: *{nombre}*\n\n"
+                "Usa `/estado` para ver el aire ahora.\n"
+                "Te aviso si el PM2.5 o un incendio cercano se ponen feos.\n\n"
+                f"{_texto_comandos()}",
+                parse_mode=ParseMode.MARKDOWN,
+            )
+            return
+
     ya_elige = await asyncio.to_thread(ciudad_configurada, chat_id)
 
     if not ya_elige:

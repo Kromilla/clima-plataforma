@@ -1,6 +1,7 @@
 /**
  * HeroBot — primera impresión en la home: marca, una frase y CTA al bot.
  * El link viene de GET /api/bot (username público) o de VITE_TELEGRAM_BOT_URL.
+ * Si hay ciudad activa, el deep link abre el bot con ?start=<lugar_id>.
  */
 import { Send, LayoutDashboard } from 'lucide-react';
 import { fetchBotInfo } from '../api';
@@ -8,12 +9,20 @@ import { useFetch } from '../useFetch';
 
 const URL_OVERRIDE = (import.meta.env.VITE_TELEGRAM_BOT_URL ?? '').trim();
 
-export default function HeroBot() {
+function urlConCiudad(base: string, lugarId: string | null | undefined): string {
+  if (!lugarId) return base;
+  // Payload de Telegram: A-Za-z0-9_- (nuestros ids de ciudad cumplen).
+  const sep = base.includes('?') ? '&' : '?';
+  return `${base}${sep}start=${encodeURIComponent(lugarId)}`;
+}
+
+export default function HeroBot({ lugarId }: { lugarId?: string | null }) {
   const { datos } = useFetch(() => fetchBotInfo(), [], { intervaloMs: 0 });
 
-  const urlBot =
+  const base =
     URL_OVERRIDE ||
     (datos?.disponible && datos.url ? datos.url : null);
+  const urlBot = base ? urlConCiudad(base, lugarId) : null;
   const username = datos?.username ? `@${datos.username}` : null;
 
   return (
