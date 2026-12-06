@@ -277,6 +277,17 @@ export interface ResultadoQuiz {
   resultados: ResultadoPreguntaQuiz[];
 }
 
+export interface InfoBot {
+  disponible: boolean;
+  username: string | null;
+  url: string | null;
+}
+
+/** Link público del bot (username). No contiene secretos. */
+export function fetchBotInfo() {
+  return getJSON<InfoBot>('/api/bot');
+}
+
 export function fetchQuiz() {
   return getJSON<{ preguntas: PreguntaQuiz[] }>('/api/quiz');
 }

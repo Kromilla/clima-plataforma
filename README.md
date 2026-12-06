@@ -5,12 +5,14 @@
 **Environmental monitoring platform for Colombia — 14 departmental capitals.**  
 Air quality · Weather · Energy · Wildfires — Telegram alerts + real-time dashboard, all on open data.
 
+**[Live demo](https://clima-plataforma.vercel.app)** · Telegram bot linked from the dashboard CTA (`GET /api/bot`)
+
 [![CI](https://github.com/Kromilla/clima-plataforma/actions/workflows/ci.yml/badge.svg)](https://github.com/Kromilla/clima-plataforma/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0d9488.svg)](LICENSE)
 [![Contributing](https://img.shields.io/badge/Contributing-guide-7c3aed.svg)](CONTRIBUTING.md)
 ![Python](https://img.shields.io/badge/Python-3.11+-3776ab.svg)
 ![React](https://img.shields.io/badge/React-19-61dafb.svg)
-![Tests](https://img.shields.io/badge/tests-224%20passing-22c55e.svg)
+![Tests](https://img.shields.io/badge/tests-230%20passing-22c55e.svg)
 
 **🌐 Language / Idioma:** [English](#english) · [Español](#español)
 
@@ -150,6 +152,7 @@ The backend exposes a REST API at `http://localhost:8000`.
 | `GET /api/riesgo` | Heat risk prediction |
 | `GET /api/incendios` | Active heat spots |
 | `GET /api/lugares` | Configured locations |
+| `GET /api/bot` | Public Telegram bot link (username only) |
 | `GET /api/quiz` · `POST /api/quiz/resultado` | Climate quiz questions and evaluation |
 | `POST /api/huella` | Personal carbon footprint calculator |
 
@@ -207,7 +210,7 @@ Every source has a cascade fallback: **live API → SQLite cache → clear messa
 pytest tests/ -q
 ```
 
-**224 tests, all offline** — API responses are recorded as fixtures. Every bug found by running the project left a regression test behind (see `tests/test_robustez.py`).
+**230 tests, all offline** — API responses are recorded as fixtures. Every bug found by running the project left a regression test behind (see `tests/test_robustez.py`).
 
 ---
 
@@ -259,6 +262,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full guide — how to set up the 
 <a name="español"></a>
 
 ## Español
+
+**[Demo en vivo](https://clima-plataforma.vercel.app)** · El CTA del dashboard enlaza el bot (`GET /api/bot`)
 
 ### Qué hace
 
@@ -377,6 +382,7 @@ El backend expone una API REST en `http://localhost:8000`.
 | `GET /api/riesgo` | Predicción de riesgo de calor |
 | `GET /api/incendios` | Focos de calor activos |
 | `GET /api/lugares` | Lugares configurados |
+| `GET /api/bot` | Link público del bot de Telegram (solo username) |
 | `GET /api/quiz` · `POST /api/quiz/resultado` | Preguntas y evaluación del quiz climático |
 | `POST /api/huella` | Calculadora de huella de carbono |
 
@@ -438,7 +444,7 @@ Cada fuente cae en cascada: **API → caché SQLite → mensaje claro**. Toda le
 pytest tests/ -q
 ```
 
-**224 tests, todos sin conexión a internet** — las respuestas de las APIs están grabadas como fixtures. Cada bug encontrado ejecutando el proyecto dejó su test de regresión (ver `tests/test_robustez.py`).
+**230 tests, todos sin conexión a internet** — las respuestas de las APIs están grabadas como fixtures. Cada bug encontrado ejecutando el proyecto dejó su test de regresión (ver `tests/test_robustez.py`).
 
 ---
 

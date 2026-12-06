@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState, useEffect, type ReactNode } from 'react';
 import { BrowserRouter, Routes, Route, NavLink, useLocation } from 'react-router-dom';
 import {
-  Wind, Zap, Flame, ThermometerSun, Moon, Sun, Menu, X, MapPin, CloudSun, Leaf, HelpCircle,
+  Wind, Zap, Flame, ThermometerSun, Moon, Sun, Menu, X, MapPin, CloudSun, Leaf, HelpCircle, Send,
 } from 'lucide-react';
 // Cada página en su propio chunk: Leaflet (mapa) y Recharts (gráficas) no cargan
 // hasta que se visita su pestaña, aligerando el bundle inicial.
@@ -13,13 +13,15 @@ const Risk = lazy(() => import('./pages/Risk'));
 const Huella = lazy(() => import('./pages/Huella'));
 const Quiz = lazy(() => import('./pages/Quiz'));
 const NotFound = lazy(() => import('./pages/NotFound'));
-import { fetchEstadoFuentes, type EstadoFuente } from './api';
+import { fetchBotInfo, fetchEstadoFuentes, type EstadoFuente } from './api';
 import { useLugar } from './LugarContext';
 import { LugarProvider } from './LugarProvider';
 import { useFetch } from './useFetch';
 import { useTema } from './useTema';
 import { TemaProvider } from './TemaProvider';
 import AvisoBackend from './components/AvisoBackend';
+
+const TELEGRAM_OVERRIDE = (import.meta.env.VITE_TELEGRAM_BOT_URL ?? '').trim();
 
 const COLOR_SEMAFORO: Record<string, string> = {
   verde: 'bg-emerald-500',
@@ -123,6 +125,9 @@ function BotonTema() {
 }
 
 function Sidebar({ abierto, cerrar }: { abierto: boolean; cerrar: () => void }) {
+  const { datos: bot } = useFetch(() => fetchBotInfo(), [], { intervaloMs: 0 });
+  const urlBot = TELEGRAM_OVERRIDE || (bot?.disponible && bot.url ? bot.url : null);
+
   return (
     <>
       {/* Telón en móvil */}
@@ -167,7 +172,19 @@ function Sidebar({ abierto, cerrar }: { abierto: boolean; cerrar: () => void }) 
           ))}
         </nav>
 
-        <div className="border-t border-line px-5 py-4 text-[11px] leading-relaxed text-muted">
+        <div className="space-y-3 border-t border-line px-5 py-4 text-[11px] leading-relaxed text-muted">
+          {urlBot && (
+            <a
+              href={urlBot}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={cerrar}
+              className="flex items-center gap-2 text-sm font-semibold text-brand-strong hover:underline dark:text-brand"
+            >
+              <Send className="h-4 w-4 flex-shrink-0" aria-hidden />
+              Bot en Telegram
+            </a>
+          )}
           Datos abiertos · Open-Meteo, XM y NASA FIRMS.
           <br />No es una alerta oficial.
         </div>

@@ -16,6 +16,7 @@ import hmac
 import io
 import logging
 import os
+import re
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Literal
@@ -68,8 +69,6 @@ def _webhook_secret() -> str:
     independiente del token. Si no, se deriva con SHA-256 del token para no
     exigir una variable extra en un despliegue que ya funciona.
     """
-    import re
-
     explicito = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "").strip()
     if explicito and re.fullmatch(r"[A-Za-z0-9_-]{1,256}", explicito):
         return explicito
@@ -79,6 +78,50 @@ def _webhook_secret() -> str:
             "se usa el derivado del token."
         )
     return hashlib.sha256(cfg.TELEGRAM_BOT_TOKEN.encode()).hexdigest()
+
+
+# Username público del bot (sin token). Lo resuelve el lifespan; el dashboard
+# lo usa para el CTA "Abrir en Telegram".
+_BOT_PUBLICO: dict[str, object] = {
+    "disponible": False,
+    "username": None,
+    "url": None,
+}
+
+
+def _resolver_bot_publico() -> None:
+    """Rellena `_BOT_PUBLICO` con el @username (env o getMe). Nunca expone el token."""
+    global _BOT_PUBLICO
+    explicito = os.environ.get("TELEGRAM_BOT_USERNAME", "").strip().lstrip("@")
+    if explicito and re.fullmatch(r"[A-Za-z0-9_]{5,32}", explicito):
+        _BOT_PUBLICO = {
+            "disponible": True,
+            "username": explicito,
+            "url": f"https://t.me/{explicito}",
+        }
+        return
+
+    token = cfg.TELEGRAM_BOT_TOKEN
+    if not token or token == "test-token":
+        return
+    try:
+        import requests  # noqa: PLC0415
+
+        resp = requests.get(
+            f"https://api.telegram.org/bot{token}/getMe", timeout=8,
+        )
+        resp.raise_for_status()
+        username = (resp.json().get("result") or {}).get("username") or ""
+        username = str(username).lstrip("@")
+        if username:
+            _BOT_PUBLICO = {
+                "disponible": True,
+                "username": username,
+                "url": f"https://t.me/{username}",
+            }
+            logger.info("Bot público: @%s", username)
+    except Exception as exc:  # noqa: BLE001 — el CTA es opcional
+        logger.warning("No se pudo resolver el username del bot: %s", exc)
 
 
 @asynccontextmanager
@@ -106,11 +149,14 @@ async def lifespan(app: FastAPI):
         except Exception as exc:  # noqa: BLE001 — un fallo del bot no debe tumbar la API
             logger.warning("No se pudo configurar el webhook de Telegram: %s", exc)
 
+    # Username para el CTA del dashboard (no bloquea el arranque si falla).
+    loop = asyncio.get_event_loop()
+    await loop.run_in_executor(None, _resolver_bot_publico)
+
     # Precalentar el modelo ML en background: el primer request a /api/riesgo
     # entrena sobre ~35.000 filas (1-2 s). Si Render acaba de despertar de un
     # cold start (~30 s), el usuario esperaría 32 s en total. Iniciarlo aquí
     # solapa el entrenamiento con el tiempo de arranque del servidor.
-    loop = asyncio.get_event_loop()
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ml-warmup")
     def _precalentar():
         try:
@@ -162,6 +208,15 @@ def health_check():
     Lo usa keepwarm.yml en vez de /api/lugares, que abría una conexión SQLite.
     """
     return {"status": "ok"}
+
+
+@app.get("/api/bot")
+def info_bot():
+    """
+    Link público del bot de Telegram (solo username, nunca el token).
+    El dashboard lo usa en el CTA de la portada.
+    """
+    return dict(_BOT_PUBLICO)
 
 
 @app.post("/telegram/webhook")
