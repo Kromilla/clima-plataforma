@@ -110,7 +110,11 @@ export default function Clima() {
           {gps.cargando
             ? <Loader2 className="h-4 w-4 animate-spin" />
             : <LocateFixed className="h-4 w-4 text-brand" />}
-          {modoGps ? 'Actualizar mi ubicación' : 'Usar mi ubicación'}
+          {gps.permisoBloqueado && !modoGps
+            ? 'Ubicación bloqueada — reintentar'
+            : modoGps
+              ? 'Actualizar mi ubicación'
+              : 'Usar mi ubicación'}
         </button>
         {modoGps && (
           <button
@@ -153,7 +157,16 @@ export default function Clima() {
                      bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200"
           role="alert"
         >
-          <p className="min-w-0 flex-1">{gps.error}</p>
+          <div className="min-w-0 flex-1 space-y-2">
+            <p>{gps.error}</p>
+            {gps.permisoBloqueado && (
+              <ol className="list-decimal space-y-1 pl-4 text-xs text-amber-900/90 dark:text-amber-100/90">
+                <li>Pin/candado a la izquierda de la URL → <strong>Restablecer permiso</strong></li>
+                <li>Pulsa el botón otra vez</li>
+                <li>En el popup de Chrome: <strong>Permitir</strong> (no Bloquear)</li>
+              </ol>
+            )}
+          </div>
           <button
             type="button"
             onClick={gps.limpiarError}
