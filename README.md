@@ -215,8 +215,9 @@ pytest tests/ -q
 
 | Command | Description |
 |---|---|
+| `/start` | Onboarding — pick your city with buttons |
 | `/estado [ciudad]` | Current air, weather, and energy readings |
-| `/ciudad [nombre]` | View or change your monitored city |
+| `/ciudad [nombre]` | View or change city (buttons or name) |
 | `/umbral N` | Change alert threshold (e.g. `/umbral 35`) |
 | `/historial [n]` | Recent sent alerts (default 5) |
 | `/ayuda` | Command list |
@@ -445,8 +446,9 @@ pytest tests/ -q
 
 | Comando | Descripción |
 |---|---|
+| `/start` | Onboarding — elige tu ciudad con botones |
 | `/estado [ciudad]` | Aire, clima y energía actuales |
-| `/ciudad [nombre]` | Ver o cambiar tu ciudad monitoreada |
+| `/ciudad [nombre]` | Ver o cambiar ciudad (botones o nombre) |
 | `/umbral N` | Cambiar umbral de alerta (ej. `/umbral 35`) |
 | `/historial [n]` | Últimas alertas enviadas (default 5) |
 | `/ayuda` | Lista de comandos |

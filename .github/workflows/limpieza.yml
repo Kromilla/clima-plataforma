@@ -39,7 +39,7 @@ jobs:
           PYTHONUTF8: '1'
         run: |
           if [ -z "$DATABASE_URL" ]; then
-            echo "::notice::Falta el secret DATABASE_URL. Omitiendo."
-            exit 0
+            echo "::error::Falta el secret DATABASE_URL. Configúralo en Settings → Secrets → Actions."
+            exit 1
           fi
           python scripts/limpiar_historico.py --dias 30 --aplicar

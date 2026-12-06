@@ -112,13 +112,13 @@ def resumen_pm25(concentraciones: list[float]) -> dict:
     datos = calcular_ica_pm25(media).a_diccionario()
     datos["n_lecturas"] = n
     datos["base"] = "promedio_24h" if oficial else "muestra_parcial"
+    plural = "s" if n != 1 else ""
     if oficial:
         datos["nota"] = (
-            "ICA sobre el promedio de las últimas 24 lecturas horarias "
+            f"ICA sobre el promedio de las últimas {n} lecturas horarias "
             "(Resolución 2254 de 2017)."
         )
     else:
-        plural = "s" if n != 1 else ""
         datos["nota"] = (
             f"ICA estimado con {n} lectura{plural} horaria{plural}. "
             "La norma usa el promedio de 24 h; con menos datos no es el índice oficial."
