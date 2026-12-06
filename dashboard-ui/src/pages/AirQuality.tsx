@@ -9,7 +9,6 @@ import MetricCard from '../components/MetricCard';
 import AvisoBackend from '../components/AvisoBackend';
 import BotonCompartir from '../components/BotonCompartir';
 import HeroBot from '../components/HeroBot';
-import AlertasTelegram from '../components/AlertasTelegram';
 import { useBotInfo } from '../BotInfoProvider';
 import PageHeader from '../components/PageHeader';
 import TrendChartCard from '../components/TrendChartCard';
@@ -100,8 +99,6 @@ export default function AirQuality() {
           cargando={cargando && !datos}
         />
       </div>
-
-      <AlertasTelegram lugarId={lugarId} />
 
       {aire?.ica && (
         <p className="mt-4 text-sm leading-relaxed text-body">
