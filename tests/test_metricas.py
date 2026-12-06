@@ -58,8 +58,67 @@ def test_handler_aire_registrado():
     assert "aire" in comandos
     assert "hoy" in comandos
     assert "semanal" in comandos
+    assert "web" in comandos
     assert "silencio" in comandos
     assert "activar" in comandos
+
+
+def test_url_dashboard_con_ciudad(monkeypatch):
+    from telegram_handlers import url_dashboard
+
+    monkeypatch.setenv("DASHBOARD_URL", "https://ejemplo.test")
+    assert url_dashboard("bogota") == "https://ejemplo.test/?ciudad=bogota"
+    assert url_dashboard(None).endswith("/")
+
+
+def test_digest_semanal_una_vez_por_semana(monkeypatch, tmp_path):
+    import notificador
+    import storage as st
+
+    db = str(tmp_path / "digest.db")
+    st.inicializar_bd(db)
+    monkeypatch.setattr(st, "_db_path", lambda: db)
+    st.guardar_config("ciudad:44", "bogota")
+
+    # Domingo 14:00 UTC
+    domingo = datetime(2026, 3, 8, 14, 0, tzinfo=timezone.utc)
+    enviados: list[str] = []
+
+    def espia(texto, cid):
+        enviados.append(cid)
+        return True
+
+    n1 = notificador.revisar_digest_semanal(enviar=espia, ahora=domingo)
+    n2 = notificador.revisar_digest_semanal(enviar=espia, ahora=domingo)
+    assert n1 == 1
+    assert n2 == 0
+    assert len(enviados) == 1
+
+    # Lunes: no envía
+    lunes = datetime(2026, 3, 9, 14, 0, tzinfo=timezone.utc)
+    assert notificador.revisar_digest_semanal(enviar=espia, ahora=lunes) == 0
+
+
+def test_cmd_web(monkeypatch, tmp_path):
+    import storage as st
+    from telegram_handlers import cmd_web
+
+    db = str(tmp_path / "web.db")
+    st.inicializar_bd(db)
+    monkeypatch.setattr(st, "_db_path", lambda: db)
+    monkeypatch.setenv("DASHBOARD_URL", "https://demo.test")
+    st.guardar_config("ciudad:21", "cali")
+
+    update = MagicMock()
+    update.effective_chat.id = 21
+    update.message.reply_text = AsyncMock()
+    context = MagicMock()
+    context.args = []
+
+    asyncio.run(cmd_web(update, context))
+    msg = update.message.reply_text.await_args[0][0]
+    assert "ciudad=cali" in msg
+    assert "Cali" in msg
 
 
 def test_silencio_bloquea_alerta(monkeypatch, tmp_path):

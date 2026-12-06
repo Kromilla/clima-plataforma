@@ -68,6 +68,9 @@ export default function Fires() {
   );
 
   const nombreLugar = lugares.find((l) => l.id === lugarId)?.nombre ?? '';
+  const lugaresOrdenados = [...lugares].sort((a, b) =>
+    a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }),
+  );
   const focos: Foco[] = data?.focos ?? [];
   const significativos = focos.filter((f) => f.confianza !== 'baja');
   const cercanos = significativos.filter((f) => f.distancia_km <= 20);
@@ -98,7 +101,7 @@ export default function Fires() {
               aria-label="Lugar"
             >
               <option value="colombia">Colombia</option>
-              {lugares.map((l) => (
+              {lugaresOrdenados.map((l) => (
                 <option key={l.id} value={l.id}>{l.nombre.split(',')[0]}</option>
               ))}
             </select>

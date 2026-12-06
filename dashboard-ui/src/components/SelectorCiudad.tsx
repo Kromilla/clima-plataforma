@@ -24,14 +24,22 @@ export default function SelectorCiudad() {
   const activo = lugares.find((l) => l.id === lugarId);
   const etiqueta = activo ? activo.nombre.split(',')[0] : 'Ciudad';
 
+  const ordenados = useMemo(
+    () =>
+      [...lugares].sort((a, b) =>
+        a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }),
+      ),
+    [lugares],
+  );
+
   const filtrados = useMemo(() => {
     const q = normalizar(filtro);
-    if (!q) return lugares;
-    return lugares.filter((l) => {
+    if (!q) return ordenados;
+    return ordenados.filter((l) => {
       const nombre = normalizar(l.nombre);
       return nombre.includes(q) || normalizar(l.id).includes(q);
     });
-  }, [filtro, lugares]);
+  }, [filtro, ordenados]);
 
   useEffect(() => {
     if (!abierto) return;
