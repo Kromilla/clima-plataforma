@@ -173,3 +173,41 @@ def test_los_focos_de_baja_confianza_no_disparan_alerta():
 
 def test_sin_focos_no_hay_alerta():
     assert revisar_alerta_incendio([], umbral_km=20) is None
+
+
+# ── Feed abierto de NASA FIRMS ───────────────────────────────────────────────
+
+def test_obtener_focos_feed_abierto_filtra_bbox():
+    csv_mock = (
+        "latitude,longitude,acq_date,acq_time,confidence,frp,satellite,daynight\n"
+        "11.2,-74.2,2026-07-27,0315,nominal,15.0,N,N\n"  # Dentro de Santa Marta
+        "4.6,-74.0,2026-07-27,0315,high,25.0,N,D\n"      # Bogotá (fuera de Santa Marta)
+    )
+    firms._CACHE_FEED_ABIERTO.clear()
+    with patch.object(firms.requests, "get", return_value=_respuesta(csv_mock)):
+        focos = firms.obtener_focos_feed_abierto(LUGAR_TEST, dias=1)
+
+    assert len(focos) == 1
+    assert focos[0].lat == pytest.approx(11.2)
+    assert focos[0].frp == pytest.approx(15.0)
+
+
+def test_obtener_ultimo_fallback_a_feed_abierto(monkeypatch, tmp_path):
+    import storage as st
+    db = str(tmp_path / "t2.db")
+    st.inicializar_bd(db)
+    monkeypatch.setattr(st, "_db_path", lambda: db)
+    # Sin clave para forzar FirmsSinClave
+    monkeypatch.setattr(firms.cfg, "FIRMS_MAP_KEY", None)
+
+    foco_mock = firms.Foco(
+        lat=11.2, lon=-74.2, frp=10.0, confianza="nominal",
+        ts=datetime.now(timezone.utc), satelite="N", dia_noche="D",
+        distancia_km=5.0,
+    )
+    with patch.object(firms, "obtener_focos_feed_abierto", return_value=[foco_mock]):
+        lectura = firms.obtener_ultimo(LUGAR_TEST)
+
+    assert lectura.valor == 1.0
+    assert "Open Feed" in lectura.estacion_nombre
+

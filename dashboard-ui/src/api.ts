@@ -20,9 +20,25 @@ export interface Lectura {
   antiguedad_texto: string;
   etiqueta_procedencia: string;
   es_reciente: boolean;
+  /** Solo en PM2.5. La norma colombiana usa promedio de 24 h. */
+  ica?: IcaPm25 | null;
 }
 
-export type EstadoSemaforo = 'verde' | 'amarillo' | 'rojo';
+export interface IcaPm25 {
+  valor: number;
+  categoria: string;
+  clave: string;
+  semaforo: string;
+  concentracion_pm25: number;
+  poblacion_general: string;
+  grupos_sensibles: string;
+  tips: string[];
+  n_lecturas: number;
+  base: 'promedio_24h' | 'muestra_parcial';
+  nota: string;
+}
+
+export type EstadoSemaforo = 'verde' | 'amarillo' | 'rojo' | 'gris';
 
 export interface EstadoFuente {
   estado: EstadoSemaforo;
@@ -51,7 +67,7 @@ const BASE = import.meta.env.VITE_API_URL ?? '';
  */
 const TIMEOUT_MS = 25_000;
 
-async function getJSON<T>(url: string): Promise<T> {
+async function requestJSON<T>(url: string, init?: RequestInit): Promise<T> {
   if (!navigator.onLine) {
     throw new Error('Sin conexión a internet');
   }
@@ -59,7 +75,7 @@ async function getJSON<T>(url: string): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(BASE + url, { signal: controller.signal });
+    const res = await fetch(BASE + url, { ...init, signal: controller.signal });
     if (!res.ok) {
       throw new Error(`${url} respondió ${res.status}`);
     }
@@ -67,6 +83,18 @@ async function getJSON<T>(url: string): Promise<T> {
   } finally {
     clearTimeout(timer);
   }
+}
+
+function getJSON<T>(url: string): Promise<T> {
+  return requestJSON<T>(url);
+}
+
+function postJSON<T>(url: string, body: unknown): Promise<T> {
+  return requestJSON<T>(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
 }
 
 export function fetchLugares() {
@@ -221,3 +249,88 @@ export function fetchRiesgo(lugarId: string) {
 export const FUENTE_AIRE = 'openmeteo-aire';
 export const FUENTE_CLIMA = 'openmeteo-clima';
 export const FUENTE_ENERGIA = 'xm';
+
+export interface PreguntaQuiz {
+  id: number;
+  texto: string;
+  opciones: { id: string; texto: string }[];
+}
+
+export interface ResultadoPreguntaQuiz {
+  pregunta_id: number;
+  texto: string;
+  es_correcta: boolean;
+  opcion_elegida_id: string | null;
+  opcion_elegida_texto: string | null;
+  opcion_correcta_id: string;
+  opcion_correcta_texto: string;
+  explicacion: string;
+  dato_curioso: string;
+}
+
+export interface ResultadoQuiz {
+  puntaje: number;
+  total: number;
+  porcentaje: number;
+  nivel: string;
+  insignia: string;
+  resultados: ResultadoPreguntaQuiz[];
+}
+
+export function fetchQuiz() {
+  return getJSON<{ preguntas: PreguntaQuiz[] }>('/api/quiz');
+}
+
+export function evaluarQuiz(respuestas: Record<number, string>) {
+  return postJSON<ResultadoQuiz>('/api/quiz/resultado', { respuestas });
+}
+
+export interface EntradaHuella {
+  km_auto_gasolina: number;
+  km_auto_diesel: number;
+  km_auto_hibrido: number;
+  km_auto_electrico: number;
+  km_moto: number;
+  km_bus: number;
+  km_metro_mio: number;
+  km_vuelos_cortos: number;
+  km_vuelos_largos: number;
+  kwh_electricidad_mes: number;
+  personas_hogar: number;
+  m3_gas_mes: number;
+  tipo_dieta: string;
+  nivel_consumo: string;
+}
+
+export interface ResultadoHuella {
+  total_tco2: number;
+  desglose: {
+    transporte_personal: number;
+    vuelos: number;
+    hogar: number;
+    dieta: number;
+    bienes_servicios: number;
+  };
+  porcentajes: ResultadoHuella['desglose'];
+  comparacion: {
+    vs_colombia: number;
+    promedio_colombia: number;
+    equivalencias: {
+      km_auto_gasolina: number;
+      arboles_absorcion_anual: number;
+      vuelta_bogota_sm: number;
+    };
+  };
+  tips: string[];
+}
+
+export function calcularHuella(entrada: EntradaHuella) {
+  return postJSON<ResultadoHuella>('/api/huella', entrada);
+}
+
+/** Genera la URL para descargar el historial en formato CSV. */
+export function obtenerUrlCSV(fuente: string, lugarId: string, dias = 7): string {
+  const limite = Math.min(dias * 24, 720);
+  return `${BASE}/api/clima/historial/csv?fuente=${encodeURIComponent(fuente)}&lugar_id=${encodeURIComponent(lugarId)}&limite=${limite}`;
+}
+

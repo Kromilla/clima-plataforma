@@ -232,3 +232,39 @@ def test_incendio_firms_caido_sin_datos(db, monkeypatch):
 
     assert accion == "sin_datos"
     assert espia.mensajes == []
+
+
+def test_notificador_usa_ciudad_del_chat_y_registra_historial(db):
+    import json
+
+    storage.guardar_config(f"ciudad:{CHAT}", "bogota", db)
+    storage.guardar(
+        Lectura(
+            valor=75.0, unidad="µg/m³", metrica="pm25", fuente="openmeteo-aire",
+            procedencia="modelo", lugar_id="bogota", estacion_nombre="CAMS",
+            ts=_ahora() - timedelta(minutes=5),
+        ),
+        db,
+    )
+    espia = _Espia()
+    accion = notificador.revisar_y_notificar(chat_id=CHAT, enviar=espia)
+
+    assert accion == "alerta"
+    assert "Bogotá" in espia.mensajes[0][0]
+    eventos = json.loads(storage.obtener_config(f"alerta:historial:{CHAT}", "[]", db))
+    assert len(eventos) == 1
+    assert eventos[0]["lugar_id"] == "bogota"
+    assert eventos[0]["tipo"] == "pm25"
+
+
+def test_notificador_incendio_no_registra_despeje_silencioso(db):
+    import json
+
+    espia = _Espia()
+    notificador.revisar_y_notificar_incendio(LUGAR, CHAT, enviar=espia, focos=[_foco()])
+    notificador.revisar_y_notificar_incendio(LUGAR, CHAT, enviar=espia, focos=[])
+
+    eventos = json.loads(storage.obtener_config(f"alerta:historial:{CHAT}", "[]", db))
+    assert len(eventos) == 1
+    assert eventos[0]["tipo"] == "incendio"
+    assert eventos[0]["accion"] == "alerta"

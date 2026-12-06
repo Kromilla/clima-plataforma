@@ -16,9 +16,13 @@ Tabla `config_usuario`:
 """
 from __future__ import annotations
 
+import atexit
 import logging
 import os
+import queue
 import sqlite3
+import threading
+import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Generator
@@ -26,6 +30,80 @@ from typing import Generator
 from sources.base import Lectura
 
 logger = logging.getLogger(__name__)
+
+# Pool ligero de conexiones Postgres por DSN (reutiliza sockets TLS en Render/Supabase
+# sin requerir paquetes externos; abrir una conexión a Supabase cuesta ~1,2 s).
+_PG_POOL_MAX = 5
+_PG_POOL_IDLE_TTL_SEG = 240.0
+_PG_POOLS: dict[str, queue.LifoQueue[tuple[object, float]]] = {}
+_PG_POOLS_LOCK = threading.Lock()
+
+
+def _pg_pool(ruta: str) -> queue.LifoQueue[tuple[object, float]]:
+    with _PG_POOLS_LOCK:
+        pool = _PG_POOLS.get(ruta)
+        if pool is None:
+            pool = queue.LifoQueue(maxsize=_PG_POOL_MAX)
+            _PG_POOLS[ruta] = pool
+        return pool
+
+
+def _cerrar_silencioso(con: object) -> None:
+    try:
+        con.close()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _obtener_pg_con(ruta: str) -> object:
+    import psycopg  # noqa: PLC0415 — solo se necesita en producción
+    from psycopg.rows import dict_row  # noqa: PLC0415
+
+    pool = _pg_pool(ruta)
+    ahora = time.monotonic()
+    while True:
+        try:
+            con, guardado_en = pool.get_nowait()
+        except queue.Empty:
+            break
+        inutil = (
+            (ahora - guardado_en) > _PG_POOL_IDLE_TTL_SEG
+            or getattr(con, "closed", False)
+            or getattr(con, "broken", False)
+        )
+        if inutil:
+            _cerrar_silencioso(con)
+            continue
+        return con
+
+    return psycopg.connect(ruta, row_factory=dict_row, connect_timeout=10)
+
+
+def _devolver_pg_con(ruta: str, con: object) -> None:
+    if getattr(con, "closed", False) or getattr(con, "broken", False):
+        _cerrar_silencioso(con)
+        return
+    try:
+        _pg_pool(ruta).put_nowait((con, time.monotonic()))
+    except queue.Full:
+        _cerrar_silencioso(con)
+
+
+def cerrar_pools() -> None:
+    """Cierra todas las conexiones Postgres abiertas en el pool."""
+    with _PG_POOLS_LOCK:
+        pools = list(_PG_POOLS.values())
+        _PG_POOLS.clear()
+    for pool in pools:
+        while True:
+            try:
+                con, _ = pool.get_nowait()
+            except queue.Empty:
+                break
+            _cerrar_silencioso(con)
+
+
+atexit.register(cerrar_pools)
 
 
 def _db_path() -> str:
@@ -58,9 +136,7 @@ def _conexion(db_path: str | None = None) -> Generator[tuple[object, bool], None
     es_pg = _es_postgres(ruta)
 
     if es_pg:
-        import psycopg  # noqa: PLC0415 — solo se necesita en producción
-        from psycopg.rows import dict_row  # noqa: PLC0415
-        con: object = psycopg.connect(ruta, row_factory=dict_row)
+        con: object = _obtener_pg_con(ruta)
     else:
         # timeout: con el recolector, la API y el bot escribiendo a la vez, esperar
         # a que se libere el lock es mejor que fallar con "database is locked".
@@ -74,10 +150,16 @@ def _conexion(db_path: str | None = None) -> Generator[tuple[object, bool], None
         yield con, es_pg
         con.commit()
     except Exception:
-        con.rollback()
+        try:
+            con.rollback()
+        except Exception:  # noqa: BLE001
+            pass
         raise
     finally:
-        con.close()
+        if es_pg:
+            _devolver_pg_con(ruta, con)
+        else:
+            con.close()
 
 
 def _ph(sql: str, es_pg: bool) -> str:

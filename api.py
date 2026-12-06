@@ -1,25 +1,36 @@
 """
 api.py — API REST con FastAPI para proveer datos al frontend React.
 
-Las fuentes no se listan aquí: se leen de `sources/registry.py`, así que agregar
-una fuente nueva no requiere tocar este archivo (principio §5.1 del informe).
+Las series temporales no se listan aquí: se leen de `sources/registry.py`.
+Agregar una fuente que quepa en `Lectura` no requiere tocar este archivo.
+
+Sí viven aquí los caminos que no son una serie del registro: el webhook de
+Telegram, el clima en vivo (METAR), el mapa de incendios, el predictor, el
+quiz, la huella y el ICA. Esos no se agregan con una línea en el registro.
 """
 from __future__ import annotations
 
+import csv
 import hashlib
 import hmac
+import io
 import logging
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
+import huella as huella_mod
+import ica as ica_mod
+import quiz as quiz_mod
 import risk
 import storage
 import telegram_handlers
@@ -31,7 +42,9 @@ from sources.registry import FUENTES, lugar_efectivo, por_id
 
 # Rate limiter: clave por IP. Se aplica a los endpoints costosos
 # (/api/riesgo entrena un modelo ML; /api/incendios llama a NASA FIRMS).
-limiter = Limiter(key_func=get_remote_address)
+# config_filename="" evita que slowapi/Starlette intente reabrir .env por su cuenta
+# (config.py ya lo cargó en os.environ y controla errores de lectura).
+limiter = Limiter(key_func=get_remote_address, config_filename="")
 
 # httpx (que usa la librería de Telegram) loguea la URL con el token; silenciarlo.
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -50,7 +63,21 @@ def _webhook_base() -> str | None:
 
 
 def _webhook_secret() -> str:
-    """Secreto determinista derivado del token (sin configuración extra)."""
+    """
+    Secreto del webhook. Si existe TELEGRAM_WEBHOOK_SECRET válido, ese es
+    independiente del token. Si no, se deriva con SHA-256 del token para no
+    exigir una variable extra en un despliegue que ya funciona.
+    """
+    import re
+
+    explicito = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "").strip()
+    if explicito and re.fullmatch(r"[A-Za-z0-9_-]{1,256}", explicito):
+        return explicito
+    if explicito:
+        logger.warning(
+            "TELEGRAM_WEBHOOK_SECRET no cumple el formato de Telegram; "
+            "se usa el derivado del token."
+        )
     return hashlib.sha256(cfg.TELEGRAM_BOT_TOKEN.encode()).hexdigest()
 
 
@@ -100,6 +127,7 @@ async def lifespan(app: FastAPI):
         # No se borra el webhook: así Telegram sigue despertando el servicio dormido.
         await app.state.tg.stop()
         await app.state.tg.shutdown()
+    storage.cerrar_pools()
 
 
 app = FastAPI(title="ClimaBot API", lifespan=lifespan)
@@ -175,6 +203,8 @@ class LecturaSchema(BaseModel):
     antiguedad_texto: str
     etiqueta_procedencia: str
     es_reciente: bool
+    # Solo en PM2.5. None en el resto de métricas: el ICA no aplica.
+    ica: dict | None = None
 
 
 def _serializar(lectura: Lectura) -> LecturaSchema:
@@ -227,6 +257,14 @@ def listar_fuentes():
     ]
 
 
+def _ica_aire(lugar_id: str) -> dict | None:
+    """ICA de las últimas lecturas horarias. None si todavía no hay aire guardado."""
+    lecturas = storage.historial("openmeteo-aire", lugar_id, "pm25", 24)
+    if not lecturas:
+        return None
+    return ica_mod.resumen_pm25([lectura.valor for lectura in lecturas])
+
+
 @app.get("/api/clima/actual")
 def obtener_clima_actual(lugar_id: str = DEFAULT_LUGAR) -> dict[str, LecturaSchema | None]:
     """
@@ -240,7 +278,10 @@ def obtener_clima_actual(lugar_id: str = DEFAULT_LUGAR) -> dict[str, LecturaSche
         # Las fuentes nacionales (XM) se guardan una sola vez, no por ciudad.
         efectivo = lugar_efectivo(fuente.id, lugar_id)
         lectura = storage.ultimo_valor(fuente.id, efectivo, fuente.metrica)
-        resultado[fuente.id] = _serializar(lectura) if lectura else None
+        schema = _serializar(lectura) if lectura else None
+        if schema is not None and fuente.id == "openmeteo-aire":
+            schema = schema.model_copy(update={"ica": _ica_aire(lugar_id)})
+        resultado[fuente.id] = schema
 
     return resultado
 
@@ -411,22 +452,25 @@ def obtener_incendios(
 
     try:
         focos = firms.obtener_focos(lugar, dias=dias)
-    except firms.FirmsSinClave as exc:
-        return {
-            "disponible": False,
-            "motivo": "sin_clave",
-            "mensaje": str(exc),
-            "focos": [],
-            "centro": {"lat": lugar["lat"], "lon": lugar["lon"]},
-        }
-    except firms.FirmsSinDatos as exc:
-        return {
-            "disponible": False,
-            "motivo": "fuente_caida",
-            "mensaje": str(exc),
-            "focos": [],
-            "centro": {"lat": lugar["lat"], "lon": lugar["lon"]},
-        }
+    except (firms.FirmsSinClave, firms.FirmsSinDatos) as exc:
+        try:
+            focos = firms.obtener_focos_feed_abierto(lugar, dias=dias)
+        except Exception:
+            if isinstance(exc, firms.FirmsSinClave):
+                return {
+                    "disponible": False,
+                    "motivo": "sin_clave",
+                    "mensaje": str(exc),
+                    "focos": [],
+                    "centro": {"lat": lugar["lat"], "lon": lugar["lon"]},
+                }
+            return {
+                "disponible": False,
+                "motivo": "fuente_caida",
+                "mensaje": str(exc),
+                "focos": [],
+                "centro": {"lat": lugar["lat"], "lon": lugar["lon"]},
+            }
 
     return {
         "disponible": True,
@@ -503,6 +547,118 @@ def obtener_riesgo(request: Request, lugar_id: str = DEFAULT_LUGAR):
             "importancias": metricas.importancias,
         },
     }
+
+
+
+# ── Quiz educativo ────────────────────────────────────────────────────────────
+
+@app.get("/api/quiz")
+def obtener_preguntas_quiz():
+    """
+    Devuelve las 10 preguntas del quiz sin la respuesta correcta.
+    Stateless: no requiere BD ni sesión.
+    """
+    return {"preguntas": quiz_mod.obtener_preguntas()}
+
+
+class RespuestasQuiz(BaseModel):
+    respuestas: dict[int, str]   # {pregunta_id: opcion_id}
+
+
+@app.post("/api/quiz/resultado")
+def evaluar_quiz(body: RespuestasQuiz):
+    """
+    Evalúa las respuestas enviadas por el usuario y devuelve:
+    puntaje, nivel, insignia, detalle por pregunta (con explicación).
+    """
+    return quiz_mod.evaluar_respuestas(body.respuestas)
+
+
+# ── Calculadora de huella de carbono ─────────────────────────────────────────
+
+class EntradaHuellaAPI(BaseModel):
+    km_auto_gasolina: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
+    km_auto_diesel: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
+    km_auto_hibrido: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
+    km_auto_electrico: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
+    km_moto: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
+    km_bus: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
+    km_metro_mio: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
+    km_vuelos_cortos: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
+    km_vuelos_largos: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
+    kwh_electricidad_mes: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
+    personas_hogar: int = Field(default=1, ge=1, le=50)
+    m3_gas_mes: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
+    tipo_dieta: Literal[
+        "carnivor_alto",
+        "carnivor_medio",
+        "carnivor_bajo",
+        "pescatariano",
+        "vegetariano",
+        "vegano",
+    ] = "carnivor_medio"
+    nivel_consumo: Literal["bajo", "medio", "alto"] = "medio"
+
+
+@app.post("/api/huella")
+def calcular_huella(body: EntradaHuellaAPI):
+    """
+    Calcula la huella de carbono personal en tCO₂eq/año.
+    Los factores de emisión están documentados en huella.py con sus fuentes.
+    """
+    entrada = huella_mod.EntradaHuella(**body.model_dump())
+    return huella_mod.calcular_huella(entrada)
+
+
+# ── Export CSV (historial) ────────────────────────────────────────────────────
+
+
+@app.get("/api/clima/historial/csv")
+@limiter.limit("30/minute")
+def descargar_historial_csv(
+    request: Request,
+    fuente: str,
+    lugar_id: str = DEFAULT_LUGAR,
+    limite: int = Query(default=168, ge=1, le=720),  # default 7 días
+):
+    """
+    Descarga el historial de una fuente como archivo CSV.
+    Límite máximo 720 lecturas (~30 días a lecturas horarias).
+    """
+    _validar_lugar(lugar_id)
+    fuente_reg = por_id(fuente)
+    if fuente_reg is None:
+        raise HTTPException(status_code=404, detail=f"Fuente '{fuente}' no encontrada")
+
+    lugar_efectivo_id = lugar_efectivo(fuente, lugar_id)
+    registros = storage.historial(
+        fuente, lugar_efectivo_id, fuente_reg.metrica, limite=limite
+    )
+
+    def generar():
+        buffer = io.StringIO()
+        buffer.write("\ufeff")  # BOM UTF-8 para que Excel muestre µg/m³ y CO₂ bien
+        writer = csv.writer(buffer)
+        writer.writerow(["timestamp", "valor", "unidad", "metrica", "fuente", "lugar_id", "procedencia"])
+        for r in registros:
+            writer.writerow([
+                r.ts.isoformat() if hasattr(r.ts, "isoformat") else r.ts,
+                r.valor,
+                r.unidad,
+                r.metrica,
+                r.fuente,
+                r.lugar_id,
+                getattr(r, "procedencia", ""),
+            ])
+        buffer.seek(0)
+        yield buffer.read()
+
+    nombre = f"clima_{fuente}_{lugar_efectivo_id}_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv"
+    return StreamingResponse(
+        generar(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename={nombre}"},
+    )
 
 
 if __name__ == "__main__":

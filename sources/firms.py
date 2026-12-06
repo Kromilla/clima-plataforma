@@ -261,15 +261,22 @@ def obtener_focos(lugar: dict, dias: int = _DIAS, sensores: tuple = _SATELITES) 
         url = f"{_BASE_URL}/{cfg.FIRMS_MAP_KEY}/{sat}/{area}/{dias}"
         try:
             resp = requests.get(url, timeout=8)
+            texto = resp.text.strip()
+            status = getattr(resp, "status_code", 200)
+            # FIRMS devuelve 200 con mensaje o 400/401/403 si la MAP_KEY es inválida o expiró
+            if (
+                status in (400, 401, 403)
+                or texto.lower().startswith("invalid")
+                or "map_key is invalid" in texto.lower()
+            ):
+                raise FirmsSinClave(f"FIRMS rechazó la MAP_KEY: {texto[:100]}")
             resp.raise_for_status()
+        except FirmsSinClave:
+            raise
         except requests.RequestException as exc:
             logger.warning("FIRMS %s no respondió: %s", sat, exc)
             fallos += 1
             continue
-        texto = resp.text.strip()
-        # FIRMS devuelve 200 con un mensaje de error en texto plano si la key es mala.
-        if texto.lower().startswith("invalid"):
-            raise FirmsSinClave(f"FIRMS rechazó la MAP_KEY: {texto[:100]}")
         crudos.extend(parsear_csv(texto))
 
     if fallos == len(sensores):
@@ -326,9 +333,86 @@ def obtener_ultimo(lugar: dict) -> Lectura:
         logger.info("FIRMS: %d focos en %s", len(focos), lugar_id)
         return lectura
 
-    except FirmsSinDatos as exc:
-        logger.warning("FIRMS falló para %s: %s", lugar_id, exc)
+    except (FirmsSinClave, FirmsSinDatos) as exc:
+        logger.warning("FIRMS API estándar no disponible (%s). Intentando feed abierto NASA...", exc)
+        try:
+            focos = obtener_focos_feed_abierto(lugar, dias=1)
+            ts = max((f.ts for f in focos), default=datetime.now(timezone.utc))
+            lectura = Lectura(
+                valor=float(len(focos)),
+                unidad=_UNIDAD,
+                metrica=_METRICA,
+                fuente=_FUENTE,
+                procedencia="satelite",
+                lugar_id=lugar_id,
+                estacion_nombre="NASA FIRMS / VIIRS (Open Feed)",
+                ts=ts,
+            )
+            storage.guardar(lectura)
+            logger.info("FIRMS (feed abierto): %d focos en %s", len(focos), lugar_id)
+            return lectura
+        except Exception:
+            pass
+
         lectura_cache = storage.ultimo_valor(_FUENTE, lugar_id, _METRICA)
         if lectura_cache is not None:
             return lectura_cache.como_cache()
         raise
+
+
+# ── Feed abierto público de NASA FIRMS (Sudamérica) ─────────────────────────
+# NASA publica diariamente los CSVs de detecciones activas para Sudamérica
+# sin necesidad de MAP_KEY. Sirve como respaldo de alta resiliencia.
+
+_URLS_FEED_ABIERTO = {
+    1: "https://firms.modaps.eosdis.nasa.gov/data/active_fire/suomi-npp-viirs-c2/csv/SUOMI_VIIRS_C2_South_America_24h.csv",
+    2: "https://firms.modaps.eosdis.nasa.gov/data/active_fire/suomi-npp-viirs-c2/csv/SUOMI_VIIRS_C2_South_America_48h.csv",
+    7: "https://firms.modaps.eosdis.nasa.gov/data/active_fire/suomi-npp-viirs-c2/csv/SUOMI_VIIRS_C2_South_America_7d.csv",
+}
+_CACHE_FEED_ABIERTO: dict[int, tuple[float, list[Foco]]] = {}
+_CACHE_FEED_ABIERTO_TTL_SEG = 900  # 15 minutos
+
+
+def obtener_focos_feed_abierto(lugar: dict, dias: int = _DIAS) -> list[Foco]:
+    """
+    Obtiene focos usando el feed CSV abierto y público de NASA FIRMS para Sudamérica.
+    No requiere MAP_KEY.
+    """
+    ventana = 1 if dias <= 1 else (2 if dias <= 2 else 7)
+    url = _URLS_FEED_ABIERTO.get(ventana, _URLS_FEED_ABIERTO[2])
+
+    en_cache = _CACHE_FEED_ABIERTO.get(ventana)
+    if en_cache is not None and (time.monotonic() - en_cache[0]) < _CACHE_FEED_ABIERTO_TTL_SEG:
+        todos = en_cache[1]
+    else:
+        try:
+            resp = requests.get(url, timeout=12)
+            resp.raise_for_status()
+            todos = parsear_csv(resp.text)
+            _CACHE_FEED_ABIERTO[ventana] = (time.monotonic(), todos)
+        except requests.RequestException as exc:
+            logger.warning("No se pudo descargar el feed abierto de NASA FIRMS: %s", exc)
+            raise FirmsSinDatos(f"No se pudo descargar feed abierto de satélite: {exc}")
+
+    lon_min, lat_min, lon_max, lat_max = lugar["bbox"]
+    focos = [
+        f for f in todos
+        if lon_min <= f.lon <= lon_max and lat_min <= f.lat <= lat_max
+    ]
+
+    centro_lat, centro_lon = lugar["lat"], lugar["lon"]
+    focos = [
+        Foco(
+            lat=f.lat, lon=f.lon, frp=f.frp, confianza=f.confianza, ts=f.ts,
+            satelite=f.satelite, dia_noche=f.dia_noche,
+            distancia_km=round(distancia_km(centro_lat, centro_lon, f.lat, f.lon), 1),
+        )
+        for f in focos
+    ]
+
+    if lugar.get("pais"):
+        focos = [f for f in focos if _dentro_de_colombia(f.lon, f.lat)]
+
+    focos.sort(key=lambda f: f.distancia_km)
+    return focos
+

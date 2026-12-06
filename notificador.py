@@ -20,6 +20,7 @@ un dato obsoleto sería peor que no avisar.
 """
 from __future__ import annotations
 
+import json
 import logging
 from datetime import datetime, timezone
 
@@ -39,6 +40,52 @@ METRICA_AIRE = "pm25"
 COOLDOWN_ALERTA_SEG = 6 * 3600
 # No alertar con datos más viejos que esto (la fuente pudo haberse caído).
 MAX_ANTIGUEDAD_ALERTA_MIN = 180
+# Máximo de alertas enviadas que se conservan para /historial.
+MAX_HISTORIAL_ALERTAS = 25
+
+
+def lugar_para_chat(chat_id: str) -> str:
+    """Ciudad configurada por el chat, o DEFAULT_LUGAR si no hay una válida."""
+    try:
+        raw = storage.obtener_config(f"ciudad:{chat_id}")
+    except Exception:  # noqa: BLE001
+        raw = ""
+    return raw if raw in LUGARES else DEFAULT_LUGAR
+
+
+def _nombre_lugar(lugar_id: str) -> str:
+    return LUGARES.get(lugar_id, {}).get("nombre", lugar_id)
+
+
+def _registrar_evento_alerta(
+    chat_id: str,
+    tipo: str,
+    accion: str,
+    lugar_id: str,
+    resumen: str,
+    ahora: datetime,
+) -> None:
+    """Guarda la alerta realmente enviada para que /historial la muestre."""
+    clave = f"alerta:historial:{chat_id}"
+    try:
+        crudo = storage.obtener_config(clave, "[]")
+        eventos = json.loads(crudo) if crudo else []
+        if not isinstance(eventos, list):
+            eventos = []
+    except (ValueError, TypeError):
+        eventos = []
+
+    eventos.insert(
+        0,
+        {
+            "ts": ahora.isoformat(),
+            "tipo": tipo,
+            "accion": accion,
+            "lugar_id": lugar_id,
+            "resumen": resumen,
+        },
+    )
+    storage.guardar_config(clave, json.dumps(eventos[:MAX_HISTORIAL_ALERTAS]))
 
 
 def _umbral(chat_id: str) -> float:
@@ -86,10 +133,11 @@ def decidir(
     return "nada", "normal", ultima_ts
 
 
-def _mensaje_normalizado(valor: float, umbral: float) -> str:
+def _mensaje_normalizado(valor: float, umbral: float, nombre_lugar: str | None = None) -> str:
     etiqueta, _ = nivel_pm25(valor)
+    cabecera = f"✅ *Aire normalizado — {nombre_lugar}*" if nombre_lugar else "✅ *Aire normalizado*"
     return (
-        "✅ *Aire normalizado*\n\n"
+        f"{cabecera}\n\n"
         f"PM2.5 bajó a *{valor:.1f} µg/m³*, por debajo de tu umbral "
         f"({umbral:.1f} µg/m³).\n"
         f"Calidad: {etiqueta}"
@@ -113,7 +161,7 @@ def enviar_telegram(texto: str, chat_id: str) -> bool:
 
 
 def revisar_y_notificar(
-    lugar_id: str = DEFAULT_LUGAR,
+    lugar_id: str | None = None,
     chat_id: str | None = None,
     *,
     enviar=enviar_telegram,
@@ -126,18 +174,20 @@ def revisar_y_notificar(
     ("alerta" | "recordatorio" | "normalizado" | "nada" | "sin_datos" | "obsoleto").
     """
     chat_id = chat_id or cfg.TELEGRAM_CHAT_ID
+    lugar_id = lugar_id or lugar_para_chat(chat_id)
+    nombre = _nombre_lugar(lugar_id)
     ahora = ahora or datetime.now(timezone.utc)
 
     lectura = storage.ultimo_valor(FUENTE_AIRE, lugar_id, METRICA_AIRE)
     if lectura is None:
-        logger.info("Alertas: sin lectura de aire, nada que evaluar")
+        logger.info("Alertas (%s): sin lectura de aire, nada que evaluar", lugar_id)
         return "sin_datos"
 
     antiguedad_min = (ahora - lectura.ts).total_seconds() / 60
     if antiguedad_min > MAX_ANTIGUEDAD_ALERTA_MIN:
         logger.info(
-            "Alertas: la lectura de aire tiene %.0f min; se omite para no alertar "
-            "sobre un dato obsoleto", antiguedad_min,
+            "Alertas (%s): la lectura de aire tiene %.0f min; se omite para no alertar "
+            "sobre un dato obsoleto", lugar_id, antiguedad_min,
         )
         return "obsoleto"
 
@@ -151,12 +201,12 @@ def revisar_y_notificar(
 
     enviado = True
     if accion in ("alerta", "recordatorio"):
-        mensaje = revisar_alerta(lectura.valor, umbral) or ""
+        mensaje = revisar_alerta(lectura.valor, umbral, nombre_lugar=nombre) or ""
         if accion == "recordatorio":
             mensaje = "🔁 *Recordatorio — la alerta sigue activa*\n\n" + mensaje
         enviado = enviar(mensaje, chat_id)
     elif accion == "normalizado":
-        enviado = enviar(_mensaje_normalizado(lectura.valor, umbral), chat_id)
+        enviado = enviar(_mensaje_normalizado(lectura.valor, umbral, nombre_lugar=nombre), chat_id)
 
     # El estado solo avanza si el envío funcionó: si Telegram estaba inalcanzable,
     # se reintenta en la próxima pasada en vez de perder el aviso.
@@ -165,10 +215,19 @@ def revisar_y_notificar(
         storage.guardar_config(
             f"alerta:ultima:{chat_id}", nueva_ts.isoformat() if nueva_ts else "",
         )
+        etiqueta_nivel, _ = nivel_pm25(lectura.valor)
+        _registrar_evento_alerta(
+            chat_id,
+            "pm25",
+            accion,
+            lugar_id,
+            f"PM2.5 {lectura.valor:.1f} µg/m³ ({etiqueta_nivel})",
+            ahora,
+        )
 
     logger.info(
-        "Alertas: PM2.5=%.1f umbral=%.1f estado=%s -> %s (envío=%s)",
-        lectura.valor, umbral, estado, accion, "ok" if enviado else "falló",
+        "Alertas (%s): PM2.5=%.1f umbral=%.1f estado=%s -> %s (envío=%s)",
+        lugar_id, lectura.valor, umbral, estado, accion, "ok" if enviado else "falló",
     )
     return accion
 
@@ -184,12 +243,16 @@ def _obtener_focos(lugar_id: str, dias: int = 2):
     try:
         return firms.obtener_focos(lugar, dias=dias)
     except firms.FirmsSinDatos as exc:  # incluye FirmsSinClave
+        try:
+            return firms.obtener_focos_feed_abierto(lugar, dias=dias)
+        except Exception:
+            pass
         logger.info("Alertas incendio: FIRMS no disponible (%s); se omite", exc)
         return None
 
 
 def revisar_y_notificar_incendio(
-    lugar_id: str = DEFAULT_LUGAR,
+    lugar_id: str | None = None,
     chat_id: str | None = None,
     *,
     enviar=enviar_telegram,
@@ -205,6 +268,8 @@ def revisar_y_notificar_incendio(
     sería ruido).
     """
     chat_id = chat_id or cfg.TELEGRAM_CHAT_ID
+    lugar_id = lugar_id or lugar_para_chat(chat_id)
+    nombre = _nombre_lugar(lugar_id)
     ahora = ahora or datetime.now(timezone.utc)
 
     if focos is None:
@@ -212,7 +277,7 @@ def revisar_y_notificar_incendio(
     if focos is None:
         return "sin_datos"
 
-    mensaje = revisar_alerta_incendio(focos)
+    mensaje = revisar_alerta_incendio(focos, nombre_lugar=nombre)
     hay_fuego = mensaje is not None
 
     estado = storage.obtener_config(f"alerta:incendio:estado:{chat_id}", "normal")
@@ -235,9 +300,19 @@ def revisar_y_notificar_incendio(
         storage.guardar_config(
             f"alerta:incendio:ultima:{chat_id}", nueva_ts.isoformat() if nueva_ts else "",
         )
+        if accion in ("alerta", "recordatorio") and focos:
+            mas_cerca = min(f.distancia_km for f in focos if f.es_significativo)
+            _registrar_evento_alerta(
+                chat_id,
+                "incendio",
+                accion,
+                lugar_id,
+                f"Foco de calor a {mas_cerca:.1f} km",
+                ahora,
+            )
 
     logger.info(
-        "Alertas incendio: fuego=%s estado=%s -> %s (envío=%s)",
-        hay_fuego, estado, accion, "ok" if enviado else "falló",
+        "Alertas incendio (%s): fuego=%s estado=%s -> %s (envío=%s)",
+        lugar_id, hay_fuego, estado, accion, "ok" if enviado else "falló",
     )
     return accion

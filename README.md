@@ -10,7 +10,7 @@ Air quality · Weather · Energy · Wildfires — Telegram alerts + real-time da
 [![Contributing](https://img.shields.io/badge/Contributing-guide-7c3aed.svg)](CONTRIBUTING.md)
 ![Python](https://img.shields.io/badge/Python-3.11+-3776ab.svg)
 ![React](https://img.shields.io/badge/React-19-61dafb.svg)
-![Tests](https://img.shields.io/badge/tests-134%20passing-22c55e.svg)
+![Tests](https://img.shields.io/badge/tests-224%20passing-22c55e.svg)
 
 **🌐 Language / Idioma:** [English](#english) · [Español](#español)
 
@@ -24,19 +24,23 @@ Air quality · Weather · Energy · Wildfires — Telegram alerts + real-time da
 
 ### What it does
 
-- 🌬️ **Air & Weather** — PM2.5, temperature and humidity with hourly trends.
+- 🌬️ **Air & Weather** — PM2.5 with Colombia's ICA, temperature and humidity with hourly trends.
 - ⚡ **Energy** — carbon intensity of the Colombian electricity grid (XM).
 - 🔥 **Wildfires** — satellite heat map (NASA FIRMS) with proximity alerts.
 - 🌡️ **Heat Risk** — experimental extreme heat predictor powered by scikit-learn.
-- 🤖 **Telegram Bot** — proactive PM2.5 and wildfire alerts + on-demand `/estado` (webhook mode).
+- 👣 **Carbon Footprint** — interactive calculator using EPA/DEFRA/UPME emission factors, breakdown, and personalized reduction tips.
+- 🎓 **Climate Quiz** — 10 educational questions on air quality, clean energy, and climate action in Colombia.
+- 📥 **CSV Export** — one-click download for historical air quality and energy readings.
+- 🤖 **Telegram Bot** — proactive PM2.5 and wildfire alerts, on-demand `/estado`, customizable threshold `/umbral`, and alert history `/historial`.
 - 🏙️ **14 cities** — Colombia's departmental capitals, switchable from the dashboard (default: Santa Marta).
-- 🌗 **Dashboard** — React with light/dark mode, auto-reconnects if the backend goes down.
+- 🌗 **Dashboard** — React 19 + Tailwind with light/dark mode, auto-reconnecting on cold-start.
 
 > **No air, weather, or energy source requires an API key.** The project runs end-to-end with only a Telegram token.
 
-<!-- 📸 Add dashboard screenshots here (light and dark mode) -->
-<!-- ![Dashboard dark mode](docs/screenshots/dashboard-dark.png) -->
-<!-- ![Dashboard light mode](docs/screenshots/dashboard-light.png) -->
+<p align="center">
+  <img src="docs/screenshots/dashboard-light.png" alt="ClimaBot Dashboard Light Mode" width="49%" />
+  <img src="docs/screenshots/dashboard-dark.png" alt="ClimaBot Dashboard Dark Mode" width="49%" />
+</p>
 
 ---
 
@@ -71,9 +75,8 @@ flowchart LR
 | [XM](https://servapibi.xm.com.co) | Grid carbon intensity | No | ~2-3 day lag |
 | [NASA FIRMS](https://firms.modaps.eosdis.nasa.gov) | Heat spots (VIIRS 375m) | Free | ~3 h |
 | [Open-Meteo Archive](https://open-meteo.com) | ERA5 historical (for predictor) | No | ~6 day lag |
-| [OpenAQ v3](https://api.openaq.org) | Physical stations | Yes | *no local coverage* |
 
-OpenAQ does not cover Santa Marta or anywhere on Colombia's Caribbean coast. Open-Meteo (Copernicus CAMS model) was chosen as the air quality source — global coverage, no key required. XM, the official Colombian electricity market operator, publishes hourly carbon intensity for free without registration.
+Open-Meteo (Copernicus CAMS model) is the air quality source — global coverage, no key required. OpenAQ is not registered: it has no usable stations in these cities. XM, the official Colombian electricity market operator, publishes hourly carbon intensity for free without registration.
 
 ---
 
@@ -142,10 +145,13 @@ The backend exposes a REST API at `http://localhost:8000`.
 |---|---|
 | `GET /api/clima/actual` | Latest reading from every source |
 | `GET /api/clima/historial?fuente=X` | Hourly time series for a source |
+| `GET /api/clima/historial/csv?fuente=X` | CSV download for a source's time series |
 | `GET /api/estado/fuentes` | Health status (semaphore) per source |
 | `GET /api/riesgo` | Heat risk prediction |
 | `GET /api/incendios` | Active heat spots |
 | `GET /api/lugares` | Configured locations |
+| `GET /api/quiz` · `POST /api/quiz/resultado` | Climate quiz questions and evaluation |
+| `POST /api/huella` | Personal carbon footprint calculator |
 
 **Interactive docs (Swagger UI):** `http://localhost:8000/docs`
 
@@ -201,7 +207,7 @@ Every source has a cascade fallback: **live API → SQLite cache → clear messa
 pytest tests/ -q
 ```
 
-**134 tests, all offline** — API responses are recorded as fixtures. Every bug found by running the project left a regression test behind (see `tests/test_robustez.py`).
+**224 tests, all offline** — API responses are recorded as fixtures. Every bug found by running the project left a regression test behind (see `tests/test_robustez.py`).
 
 ---
 
@@ -209,8 +215,10 @@ pytest tests/ -q
 
 | Command | Description |
 |---|---|
-| `/estado` | Current air, weather, and energy readings |
+| `/estado [ciudad]` | Current air, weather, and energy readings |
+| `/ciudad [nombre]` | View or change your monitored city |
 | `/umbral N` | Change alert threshold (e.g. `/umbral 35`) |
+| `/historial [n]` | Recent sent alerts (default 5) |
 | `/ayuda` | Command list |
 
 ---
@@ -253,19 +261,23 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full guide — how to set up the 
 
 ### Qué hace
 
-- 🌬️ **Aire y clima** — PM2.5, temperatura y humedad, con tendencia horaria.
+- 🌬️ **Aire y clima** — PM2.5 con ICA de Colombia, temperatura y humedad, con tendencia horaria.
 - ⚡ **Energía** — intensidad de carbono de la red eléctrica colombiana (XM).
 - 🔥 **Incendios** — mapa de focos de calor por satélite (NASA FIRMS) con alerta por cercanía.
 - 🌡️ **Riesgo de calor** — predictor experimental de calor extremo con scikit-learn.
-- 🤖 **Bot de Telegram** — alertas proactivas de PM2.5 e incendios + comando `/estado` (modo webhook).
+- 👣 **Huella de carbono** — calculadora interactiva con factores EPA/DEFRA/UPME, desglose y tips de mitigación.
+- 🎓 **Quiz ambiental** — 10 preguntas educativas sobre calidad del aire, energía y clima en Colombia.
+- 📥 **Exportación CSV** — descarga de series temporales de aire y emisiones con un solo clic.
+- 🤖 **Bot de Telegram** — alertas proactivas de PM2.5 e incendios, `/estado`, umbral personal `/umbral` e historial `/historial`.
 - 🏙️ **14 ciudades** — capitales departamentales de Colombia, cambiables desde el dashboard (default: Santa Marta).
-- 🌗 **Dashboard** — React + modo claro/oscuro, se reconecta solo si el backend cae.
+- 🌗 **Dashboard** — React 19 + Tailwind con modo claro/oscuro y reconexión automática en cold-start.
 
 > **Ninguna de las fuentes de aire, clima o energía requiere API key.** El proyecto corre de punta a punta solo con un token de Telegram.
 
-<!-- 📸 Agrega capturas del dashboard aquí (modo oscuro y claro) -->
-<!-- ![Dashboard modo oscuro](docs/screenshots/dashboard-dark.png) -->
-<!-- ![Dashboard modo claro](docs/screenshots/dashboard-light.png) -->
+<p align="center">
+  <img src="docs/screenshots/dashboard-light.png" alt="ClimaBot Dashboard Modo Claro" width="49%" />
+  <img src="docs/screenshots/dashboard-dark.png" alt="ClimaBot Dashboard Modo Oscuro" width="49%" />
+</p>
 
 ---
 
@@ -300,9 +312,8 @@ flowchart LR
 | [XM](https://servapibi.xm.com.co) | Intensidad de carbono de la red | No | ~2-3 días de rezago |
 | [NASA FIRMS](https://firms.modaps.eosdis.nasa.gov) | Focos de calor (VIIRS 375 m) | Gratuita | ~3 h |
 | [Open-Meteo Archive](https://open-meteo.com) | Histórico ERA5 (para el predictor) | No | ~6 días de rezago |
-| [OpenAQ v3](https://api.openaq.org) | Estaciones físicas | Sí | *sin cobertura local* |
 
-OpenAQ no tiene estaciones en Santa Marta ni en ningún punto de la costa Caribe colombiana. La fuente de aire pasó a Open-Meteo (modelo Copernicus CAMS): cobertura global, sin key. XM, el operador oficial del mercado eléctrico colombiano, publica la intensidad de carbono horaria gratis y sin registro.
+La fuente de aire es Open-Meteo (modelo Copernicus CAMS): cobertura global, sin key. OpenAQ no está en el registro: no hay estaciones utilizables en estas ciudades. XM, el operador oficial del mercado eléctrico colombiano, publica la intensidad de carbono horaria gratis y sin registro.
 
 ---
 
@@ -360,10 +371,13 @@ El backend expone una API REST en `http://localhost:8000`.
 |---|---|
 | `GET /api/clima/actual` | Última lectura de cada fuente |
 | `GET /api/clima/historial?fuente=X` | Serie horaria de una fuente |
+| `GET /api/clima/historial/csv?fuente=X` | Descarga en CSV de una serie horaria |
 | `GET /api/estado/fuentes` | Estado de salud (semáforo) por fuente |
 | `GET /api/riesgo` | Predicción de riesgo de calor |
 | `GET /api/incendios` | Focos de calor activos |
 | `GET /api/lugares` | Lugares configurados |
+| `GET /api/quiz` · `POST /api/quiz/resultado` | Preguntas y evaluación del quiz climático |
+| `POST /api/huella` | Calculadora de huella de carbono |
 
 **Documentación interactiva (Swagger UI):** `http://localhost:8000/docs`
 
@@ -423,7 +437,7 @@ Cada fuente cae en cascada: **API → caché SQLite → mensaje claro**. Toda le
 pytest tests/ -q
 ```
 
-**134 tests, todos sin conexión a internet** — las respuestas de las APIs están grabadas como fixtures. Cada bug encontrado ejecutando el proyecto dejó su test de regresión (ver `tests/test_robustez.py`).
+**224 tests, todos sin conexión a internet** — las respuestas de las APIs están grabadas como fixtures. Cada bug encontrado ejecutando el proyecto dejó su test de regresión (ver `tests/test_robustez.py`).
 
 ---
 
@@ -431,8 +445,10 @@ pytest tests/ -q
 
 | Comando | Descripción |
 |---|---|
-| `/estado` | Aire, clima y energía actuales |
+| `/estado [ciudad]` | Aire, clima y energía actuales |
+| `/ciudad [nombre]` | Ver o cambiar tu ciudad monitoreada |
 | `/umbral N` | Cambiar umbral de alerta (ej. `/umbral 35`) |
+| `/historial [n]` | Últimas alertas enviadas (default 5) |
 | `/ayuda` | Lista de comandos |
 
 ---

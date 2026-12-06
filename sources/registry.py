@@ -1,12 +1,13 @@
 """
 sources/registry.py — Registro único de las fuentes activas.
 
-Este es el ÚNICO lugar donde se declara una fuente. `collector.py`, `api.py` y el
-dashboard leen de aquí, así que agregar una fuente nueva es:
+Este es el ÚNICO lugar donde se declara una fuente de serie temporal. Agregar
+una que quepa en `Lectura` es:
     1. Crear `sources/mi_fuente.py` con `obtener_ultimo(lugar) -> Lectura`
     2. Añadir una entrada en FUENTES
-…y nada más. Es la "prueba de escalabilidad" del informe (§7): sumar FIRMS en la
-Fase 3 no debe obligar a tocar bot.py ni el dashboard.
+
+Eso no cubre un camino que no es una serie: mapa de incendios, clima en vivo
+(METAR), quiz, huella o ICA. Esos sí tocan la API a propósito.
 """
 from __future__ import annotations
 

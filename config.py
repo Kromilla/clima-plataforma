@@ -30,16 +30,20 @@ def cargar_dotenv(path: Path | None = None) -> None:
     path = path or (Path(__file__).parent / ".env")
     if not path.exists():
         return
-    with open(path, encoding="utf-8") as f:
-        for linea in f:
-            linea = linea.strip()
-            if not linea or linea.startswith("#") or "=" not in linea:
-                continue
-            clave, _, valor = linea.partition("=")
-            clave = clave.strip()
-            valor = valor.strip().strip('"').strip("'")
-            # Solo establece si no está ya en el entorno (permite override)
-            os.environ.setdefault(clave, valor)
+    try:
+        with open(path, encoding="utf-8") as f:
+            for linea in f:
+                linea = linea.strip()
+                if not linea or linea.startswith("#") or "=" not in linea:
+                    continue
+                clave, _, valor = linea.partition("=")
+                clave = clave.strip()
+                valor = valor.strip().strip('"').strip("'")
+                # Solo establece si no está ya en el entorno (permite override)
+                os.environ.setdefault(clave, valor)
+    except OSError as exc:
+        # Ej. archivo bloqueado o placeholder de OneDrive sin sincronizar localmente.
+        print(f"[WARN] No se pudo leer {path}: {exc}", file=sys.stderr)
 
 
 def _validar(variables: list[str]) -> None:
@@ -61,14 +65,13 @@ class _Config:
         cargar_dotenv(Path(__file__).parent / ".env")
 
         # Solo Telegram es obligatorio. Las fuentes reales (Open-Meteo, XM) no
-        # piden clave; OpenAQ/FIRMS son opcionales y se desactivan solas sin ella.
+        # piden clave. FIRMS es opcional. OpenAQ no está en el registro.
         _validar(["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"])
 
         self.TELEGRAM_BOT_TOKEN: str = os.environ["TELEGRAM_BOT_TOKEN"]
         self.TELEGRAM_CHAT_ID: str = os.environ["TELEGRAM_CHAT_ID"]
 
         self.OPENAQ_API_KEY: str | None = os.environ.get("OPENAQ_API_KEY")
-        self.ELECTRICITY_MAPS_KEY: str | None = os.environ.get("ELECTRICITY_MAPS_KEY")
         self.FIRMS_MAP_KEY: str | None = os.environ.get("FIRMS_MAP_KEY")
 
         self.UMBRAL_PM25_DEFAULT: float = float(

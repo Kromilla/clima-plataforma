@@ -97,9 +97,12 @@ python bot.py
 
 ---
 
-## Correr los tests
+## Correr los tests y linters
 
 ```bash
+# Linter Python (ruff)
+ruff check . --select E,F,W --ignore E501
+
 # Todos los tests (sin conexión a internet — usan fixtures grabadas)
 pytest tests/ -q
 
@@ -108,9 +111,14 @@ pytest tests/ -q --cov=. --cov-report=term-missing
 
 # Un archivo específico
 pytest tests/test_robustez.py -v
+
+# Linter y build del dashboard (React)
+cd dashboard-ui
+npm run lint
+npm run build
 ```
 
-Los 120 tests no hacen peticiones reales a internet. Si añades un adaptador nuevo,
+Los 224 tests no hacen peticiones reales a internet. Si añades un adaptador nuevo,
 graba sus fixtures en `tests/fixtures/` usando `httpx` o `requests-mock`.
 
 ---

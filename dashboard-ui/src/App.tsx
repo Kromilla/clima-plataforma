@@ -1,7 +1,7 @@
-import { lazy, Suspense, useState, type ReactNode } from 'react';
-import { BrowserRouter, Routes, Route, NavLink, Navigate, useLocation } from 'react-router-dom';
+import { lazy, Suspense, useState, useEffect, type ReactNode } from 'react';
+import { BrowserRouter, Routes, Route, NavLink, useLocation } from 'react-router-dom';
 import {
-  Wind, Zap, Flame, ThermometerSun, Moon, Sun, Menu, X, MapPin, CloudSun,
+  Wind, Zap, Flame, ThermometerSun, Moon, Sun, Menu, X, MapPin, CloudSun, Leaf, HelpCircle,
 } from 'lucide-react';
 // Cada página en su propio chunk: Leaflet (mapa) y Recharts (gráficas) no cargan
 // hasta que se visita su pestaña, aligerando el bundle inicial.
@@ -10,6 +10,9 @@ const Clima = lazy(() => import('./pages/Clima'));
 const Energy = lazy(() => import('./pages/Energy'));
 const Fires = lazy(() => import('./pages/Fires'));
 const Risk = lazy(() => import('./pages/Risk'));
+const Huella = lazy(() => import('./pages/Huella'));
+const Quiz = lazy(() => import('./pages/Quiz'));
+const NotFound = lazy(() => import('./pages/NotFound'));
 import { fetchEstadoFuentes, type EstadoFuente } from './api';
 import { useLugar } from './LugarContext';
 import { LugarProvider } from './LugarProvider';
@@ -31,6 +34,8 @@ const NAVEGACION = [
   { ruta: '/energia', etiqueta: 'Energía', icono: Zap },
   { ruta: '/incendios', etiqueta: 'Incendios', icono: Flame },
   { ruta: '/riesgo', etiqueta: 'Riesgo de calor', icono: ThermometerSun },
+  { ruta: '/huella', etiqueta: 'Mi huella', icono: Leaf },
+  { ruta: '/quiz', etiqueta: 'Quiz', icono: HelpCircle },
 ];
 
 /** Marca: una ola bajo la Sierra Nevada. El subtítulo muestra la ciudad activa. */
@@ -171,10 +176,27 @@ function Sidebar({ abierto, cerrar }: { abierto: boolean; cerrar: () => void }) 
   );
 }
 
+const TITULOS_RUTAS: Record<string, string> = {
+  '/': 'Calidad del Aire y Clima',
+  '/clima': 'Condiciones Actuales en Vivo',
+  '/energia': 'Matriz Energética',
+  '/incendios': 'Focos de Calor e Incendios',
+  '/riesgo': 'Riesgo de Calor y Sensación Térmica',
+  '/huella': 'Calculadora de Huella de Carbono',
+  '/quiz': 'Quiz Climático y Ambiental',
+};
+
 function Layout({ children }: { children: ReactNode }) {
-  const { error, intentos, reintentar, lugarId } = useLugar();
+  const { error, intentos, reintentar, lugarId, lugares } = useLugar();
   const [menu, setMenu] = useState(false);
   const { pathname } = useLocation();
+
+  useEffect(() => {
+    const activo = lugares.find((l) => l.id === lugarId);
+    const ciudad = activo ? activo.nombre.split(',')[0] : 'Colombia';
+    const tituloSeccion = TITULOS_RUTAS[pathname] ?? 'Página no encontrada';
+    document.title = `${tituloSeccion} · ClimaBot (${ciudad})`;
+  }, [pathname, lugarId, lugares]);
 
   return (
     <div className="flex min-h-screen">
@@ -222,8 +244,9 @@ export default function App() {
                   <Route path="/energia" element={<Energy />} />
                   <Route path="/incendios" element={<Fires />} />
                   <Route path="/riesgo" element={<Risk />} />
-                  {/* Cualquier ruta desconocida (incluidas /huella y /quiz retiradas) vuelve al inicio. */}
-                  <Route path="*" element={<Navigate to="/" replace />} />
+                  <Route path="/huella" element={<Huella />} />
+                  <Route path="/quiz" element={<Quiz />} />
+                  <Route path="*" element={<NotFound />} />
                 </Routes>
               </Suspense>
             </ErrorBoundary>

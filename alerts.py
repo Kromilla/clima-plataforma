@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from sources.firms import Foco
 
+from locations import LUGARES
 from sources.base import Lectura
 
 
@@ -33,13 +34,18 @@ def nivel_pm25(valor: float) -> tuple[str, str]:
     return "⚫ Peligrosa", "Emergencia sanitaria. Permanecer en interiores."
 
 
-def revisar_alerta(valor: float, umbral: float) -> str | None:
+def revisar_alerta(
+    valor: float,
+    umbral: float,
+    nombre_lugar: str | None = None,
+) -> str | None:
     """
     Evalúa si el valor supera el umbral.
 
     Args:
-        valor:   Concentración de PM2.5 en µg/m³
-        umbral:  Valor configurado por el usuario (default 50 µg/m³)
+        valor:        Concentración de PM2.5 en µg/m³
+        umbral:       Valor configurado por el usuario (default 50 µg/m³)
+        nombre_lugar: Nombre legible de la ciudad, si aplica
 
     Returns:
         Mensaje de alerta listo para enviar por Telegram, o None si no hay alerta.
@@ -48,8 +54,9 @@ def revisar_alerta(valor: float, umbral: float) -> str | None:
         return None
 
     etiqueta, recomendacion = nivel_pm25(valor)
+    cabecera = f"⚠️ *ALERTA DE CALIDAD DEL AIRE — {nombre_lugar}*" if nombre_lugar else "⚠️ *ALERTA DE CALIDAD DEL AIRE*"
     return (
-        f"⚠️ *ALERTA DE CALIDAD DEL AIRE*\n\n"
+        f"{cabecera}\n\n"
         f"PM2.5 actual: *{valor:.1f} µg/m³*\n"
         f"Tu umbral configurado: {umbral:.1f} µg/m³\n"
         f"Calidad: {etiqueta}\n\n"
@@ -61,7 +68,11 @@ def revisar_alerta(valor: float, umbral: float) -> str | None:
 UMBRAL_FOCO_KM = 20.0
 
 
-def revisar_alerta_incendio(focos: list[Foco], umbral_km: float = UMBRAL_FOCO_KM) -> str | None:
+def revisar_alerta_incendio(
+    focos: list[Foco],
+    umbral_km: float = UMBRAL_FOCO_KM,
+    nombre_lugar: str | None = None,
+) -> str | None:
     """
     Segunda regla de alerta: foco de calor cerca del lugar.
 
@@ -69,8 +80,9 @@ def revisar_alerta_incendio(focos: list[Foco], umbral_km: float = UMBRAL_FOCO_KM
     cuando exista una tercera regla real, no antes.
 
     Args:
-        focos: lista de sources.firms.Foco, ordenada por cercanía
-        umbral_km: distancia a partir de la cual se avisa
+        focos:        lista de sources.firms.Foco, ordenada por cercanía
+        umbral_km:    distancia a partir de la cual se avisa
+        nombre_lugar: nombre legible de la ciudad, si aplica
 
     Returns:
         Mensaje listo para Telegram, o None si no hay foco significativo cerca.
@@ -84,9 +96,10 @@ def revisar_alerta_incendio(focos: list[Foco], umbral_km: float = UMBRAL_FOCO_KM
 
     mas_cerca = cercanos[0]
     intensidad = max(f.frp for f in cercanos)
+    cabecera = f"🔥 *ALERTA DE FOCO DE CALOR — {nombre_lugar}*" if nombre_lugar else "🔥 *ALERTA DE FOCO DE CALOR*"
 
     lineas = [
-        "🔥 *ALERTA DE FOCO DE CALOR*\n",
+        f"{cabecera}\n",
         f"Detectados *{len(cercanos)}* focos a menos de {umbral_km:.0f} km.",
         f"El más cercano está a *{mas_cerca.distancia_km:.1f} km*.",
         f"Intensidad máxima: {intensidad:.1f} MW",
@@ -106,9 +119,12 @@ def formato_estado(lectura: Lectura, umbral: float) -> str:
     """
     etiqueta, recomendacion = nivel_pm25(lectura.valor)
     alerta_activa = lectura.valor >= umbral
+    nombre = LUGARES.get(lectura.lugar_id, {}).get(
+        "nombre", lectura.lugar_id.replace("-", " ").title()
+    )
 
     lineas = [
-        f"🌍 *Estado del Aire — {lectura.lugar_id.replace('-', ' ').title()}*\n",
+        f"🌍 *Estado del Aire — {nombre}*\n",
         f"PM2.5: *{lectura.valor:.1f} µg/m³*",
         f"Calidad: {etiqueta}",
         f"Fuente: {lectura.etiqueta_procedencia()}",

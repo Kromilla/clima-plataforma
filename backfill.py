@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+import time
 from datetime import date, datetime, timedelta, timezone
 
 import requests
@@ -93,7 +94,7 @@ def guardar_historico(datos: dict, lugar_id: str) -> tuple[int, int]:
                     unidad=unidad,
                     metrica=metrica,
                     fuente=_FUENTE,
-                    procedencia="local",
+                    procedencia="modelo",
                     lugar_id=lugar_id,
                     estacion_nombre="Open-Meteo ERA5 (archivo)",
                     ts=ts,
@@ -155,6 +156,30 @@ def rellenar_reciente(lugar: dict, lugar_id: str, dias: int = 10) -> tuple[int, 
     return guardar_historico(datos, lugar_id)
 
 
+def _backfill_lugar(
+    lugar_id: str,
+    desde: date,
+    hasta: date,
+    rellenar_gap: bool,
+) -> None:
+    lugar = LUGARES[lugar_id]
+    logger.info("Descargando %s → %s para %s…", desde, hasta, lugar_id)
+
+    datos = descargar(lugar, desde, hasta)
+    nuevas, repetidas = guardar_historico(datos, lugar_id)
+    logger.info(
+        "%s — Archivo ERA5: %d lecturas nuevas, %d ya existían (%d días).",
+        lugar_id, nuevas, repetidas, (hasta - desde).days,
+    )
+
+    if rellenar_gap:
+        try:
+            n_rec, r_rec = rellenar_reciente(lugar, lugar_id)
+            logger.info("%s — Ventana reciente: %d nuevas, %d ya existían.", lugar_id, n_rec, r_rec)
+        except requests.RequestException as exc:
+            logger.warning("%s — No se pudo rellenar la ventana reciente: %s", lugar_id, exc)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Rellena el historial con datos reales del archivo de Open-Meteo.",
@@ -164,11 +189,16 @@ def main() -> None:
     parser.add_argument("--desde", type=str, help="Fecha inicial YYYY-MM-DD.")
     parser.add_argument("--hasta", type=str, help="Fecha final YYYY-MM-DD.")
     parser.add_argument("--lugar", type=str, default=DEFAULT_LUGAR)
+    parser.add_argument(
+        "--todas",
+        action="store_true",
+        help="Ejecuta el backfill para las 14 ciudades configuradas.",
+    )
     args = parser.parse_args()
 
     logging_setup.configurar()
 
-    if args.lugar not in LUGARES:
+    if not args.todas and args.lugar not in LUGARES:
         sys.exit(f"Lugar '{args.lugar}' no existe. Disponibles: {list(LUGARES)}")
 
     tope = date.today() - timedelta(days=_REZAGO_ARCHIVO_DIAS)
@@ -187,28 +217,23 @@ def main() -> None:
     if desde >= hasta:
         sys.exit(f"El rango es inválido: desde={desde} hasta={hasta}")
 
-    lugar = LUGARES[args.lugar]
-    logger.info("Descargando %s → %s para %s…", desde, hasta, args.lugar)
-
-    try:
-        datos = descargar(lugar, desde, hasta)
-    except requests.RequestException as exc:
-        sys.exit(f"No se pudo descargar el archivo: {exc}")
-
     storage.inicializar_bd()
-    nuevas, repetidas = guardar_historico(datos, args.lugar)
-    logger.info(
-        "Archivo ERA5: %d lecturas nuevas, %d ya existían (%d días).",
-        nuevas, repetidas, (hasta - desde).days,
-    )
+    objetivos = list(LUGARES) if args.todas else [args.lugar]
+    fallos = 0
 
-    # Cierra el hueco entre el final del archivo y ahora.
-    if not args.hasta:
+    for idx, lid in enumerate(objetivos):
         try:
-            n_rec, r_rec = rellenar_reciente(lugar, args.lugar)
-            logger.info("Ventana reciente: %d nuevas, %d ya existían.", n_rec, r_rec)
+            _backfill_lugar(lid, desde, hasta, rellenar_gap=not args.hasta)
         except requests.RequestException as exc:
-            logger.warning("No se pudo rellenar la ventana reciente: %s", exc)
+            fallos += 1
+            if not args.todas:
+                sys.exit(f"No se pudo descargar el archivo: {exc}")
+            logger.warning("%s — Falló la descarga (%s); continúo.", lid, exc)
+        if args.todas and idx < len(objetivos) - 1:
+            time.sleep(1.5)  # Cortesía frente al rate limit de Open-Meteo
+
+    if fallos:
+        logger.warning("Backfill completado con %d/%d ciudades con error.", fallos, len(objetivos))
 
 
 if __name__ == "__main__":
