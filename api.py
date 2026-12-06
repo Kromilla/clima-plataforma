@@ -31,6 +31,7 @@ from slowapi.util import get_remote_address
 
 import huella as huella_mod
 import ica as ica_mod
+import metricas as metricas_mod
 import quiz as quiz_mod
 import risk
 import storage
@@ -220,6 +221,40 @@ def info_bot():
     El dashboard lo usa en el CTA de la portada.
     """
     return dict(_BOT_PUBLICO)
+
+
+class MetricEventBody(BaseModel):
+    evento: Literal[
+        "cta_click",
+        "share",
+        "telegram_start",
+        "telegram_start_deeplink",
+    ]
+
+
+def _metrics_admin_token() -> str:
+    return os.environ.get("METRICS_ADMIN_TOKEN", "").strip()
+
+
+@app.post("/api/metrics/event")
+@limiter.limit("60/minute")
+def registrar_evento_metrica(request: Request, body: MetricEventBody):
+    """Incrementa un contador de embudo (sin datos personales)."""
+    if body.evento not in metricas_mod.EVENTOS_VALIDOS:
+        raise HTTPException(status_code=422, detail="Evento no válido")
+    metricas_mod.registrar(body.evento)
+    return {"ok": True}
+
+
+@app.get("/api/metrics/summary")
+def resumen_metricas_api(
+    x_metrics_token: str = Header(default="", alias="X-Metrics-Token"),
+):
+    """Resumen agregado del embudo. Requiere METRICS_ADMIN_TOKEN en el header."""
+    esperado = _metrics_admin_token()
+    if not esperado or not hmac.compare_digest(x_metrics_token, esperado):
+        raise HTTPException(status_code=403, detail="Token de métricas inválido")
+    return metricas_mod.resumen()
 
 
 @app.post("/telegram/webhook")

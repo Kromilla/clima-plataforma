@@ -4,17 +4,11 @@
  * Si hay ciudad activa, el deep link abre el bot con ?start=<lugar_id>.
  */
 import { Send, LayoutDashboard } from 'lucide-react';
-import { fetchBotInfo } from '../api';
+import { fetchBotInfo, postMetricEvent } from '../api';
 import { useFetch } from '../useFetch';
+import { urlTelegramConCiudad } from '../telegramLink';
 
 const URL_OVERRIDE = (import.meta.env.VITE_TELEGRAM_BOT_URL ?? '').trim();
-
-function urlConCiudad(base: string, lugarId: string | null | undefined): string {
-  if (!lugarId) return base;
-  // Payload de Telegram: A-Za-z0-9_- (nuestros ids de ciudad cumplen).
-  const sep = base.includes('?') ? '&' : '?';
-  return `${base}${sep}start=${encodeURIComponent(lugarId)}`;
-}
 
 export default function HeroBot({ lugarId }: { lugarId?: string | null }) {
   const { datos } = useFetch(() => fetchBotInfo(), [], { intervaloMs: 0 });
@@ -22,7 +16,11 @@ export default function HeroBot({ lugarId }: { lugarId?: string | null }) {
   const base =
     URL_OVERRIDE ||
     (datos?.disponible && datos.url ? datos.url : null);
-  const urlBot = base ? urlConCiudad(base, lugarId) : null;
+  const urlBot = base ? urlTelegramConCiudad(base, lugarId) : null;
+
+  function onCtaClick() {
+    void postMetricEvent('cta_click').catch(() => {});
+  }
   const username = datos?.username ? `@${datos.username}` : null;
 
   return (
@@ -59,6 +57,7 @@ export default function HeroBot({ lugarId }: { lugarId?: string | null }) {
             target="_blank"
             rel="noopener noreferrer"
             className="btn-primary"
+            onClick={onCtaClick}
           >
             <Send className="h-4 w-4" aria-hidden />
             Abrir bot en Telegram

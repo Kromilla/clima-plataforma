@@ -13,14 +13,16 @@ import asyncio
 import json
 import logging
 import unicodedata
-from datetime import datetime
+from datetime import datetime, timezone
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ParseMode
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
 
+import ica as ica_mod
+import metricas
 import storage
-from alerts import formato_estado
+from alerts import formato_estado, nivel_pm25
 from config import cfg
 from locations import DEFAULT_LUGAR, LUGARES
 from sources.openmeteo_aire import OpenMeteoAireSinDatos
@@ -129,11 +131,68 @@ def _texto_comandos() -> str:
     return (
         "Comandos:\n"
         "• `/estado [ciudad]` — Ver la situación ahora\n"
+        "• `/hoy` — Resumen de aire e incendios\n"
         "• `/ciudad` — Cambiar ciudad (botones o nombre)\n"
         "• `/umbral N` — Umbral de alerta (ej. `/umbral 35`)\n"
         "• `/historial [n]` — Últimas alertas\n"
         "• `/ayuda` — Más información"
     )
+
+
+def _marcar_onboarding_ciudad(chat_id: str) -> None:
+    """Marca cuándo el chat eligió ciudad (para recordatorios sin spam)."""
+    try:
+        storage.guardar_config(
+            f"onboarding:ts:{chat_id}",
+            datetime.now(timezone.utc).isoformat(),
+        )
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _guardar_ciudad(chat_id: str, lugar_id: str) -> None:
+    storage.guardar_config(f"ciudad:{chat_id}", lugar_id)
+    _marcar_onboarding_ciudad(chat_id)
+
+
+def _resumen_aire_breve(lugar_id: str) -> str:
+    """Una o dos líneas de contexto al activar la ciudad (caché primero)."""
+    lectura = storage.ultimo_valor("openmeteo-aire", lugar_id, "pm25")
+    if lectura is None:
+        lectura = obtener_aire(lugar_id)
+    if lectura is None:
+        return "Todavía no hay lectura reciente en caché; prueba `/estado` en unos minutos."
+
+    etiqueta, _ = nivel_pm25(lectura.valor)
+    lineas = [f"Ahora: PM2.5 *{lectura.valor:.1f} µg/m³* — {etiqueta}"]
+    historial = storage.historial("openmeteo-aire", lugar_id, "pm25", 24)
+    if historial:
+        resumen_ica = ica_mod.resumen_pm25([h.valor for h in historial])
+        if resumen_ica:
+            lineas.append(
+                f"ICA *{resumen_ica['valor']}* — {resumen_ica['categoria']}"
+            )
+    lineas.append(
+        "Te aviso si el PM2.5 supera tu umbral o hay un foco de calor cerca."
+    )
+    return "\n".join(lineas)
+
+
+def _mensaje_ciudad_lista(nombre: str, lugar_id: str) -> str:
+    return (
+        f"✅ Ciudad configurada: *{nombre}*\n\n"
+        f"{_resumen_aire_breve(lugar_id)}\n\n"
+        f"{_texto_comandos()}"
+    )
+
+
+def _registrar_start(deep_link: bool) -> None:
+    try:
+        metricas.registrar(
+            "telegram_start_deeplink" if deep_link else "telegram_start",
+        )
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def obtener_aire(lugar_id: str):
@@ -179,17 +238,14 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if context.args:
         elegido = resolver_lugar(context.args[0])
         if elegido is not None:
-            await asyncio.to_thread(storage.guardar_config, f"ciudad:{chat_id}", elegido)
+            await asyncio.to_thread(_registrar_start, True)
+            await asyncio.to_thread(_guardar_ciudad, chat_id, elegido)
             nombre = LUGARES[elegido]["nombre"]
-            await update.message.reply_text(
-                f"✅ Ciudad configurada: *{nombre}*\n\n"
-                "Usa `/estado` para ver el aire ahora.\n"
-                "Te aviso si el PM2.5 o un incendio cercano se ponen feos.\n\n"
-                f"{_texto_comandos()}",
-                parse_mode=ParseMode.MARKDOWN,
-            )
+            texto = await asyncio.to_thread(_mensaje_ciudad_lista, nombre, elegido)
+            await update.message.reply_text(texto, parse_mode=ParseMode.MARKDOWN)
             return
 
+    await asyncio.to_thread(_registrar_start, False)
     ya_elige = await asyncio.to_thread(ciudad_configurada, chat_id)
 
     if not ya_elige:
@@ -234,15 +290,10 @@ async def callback_elegir_ciudad(update: Update, context: ContextTypes.DEFAULT_T
         return
 
     chat_id = str(query.message.chat_id)
-    await asyncio.to_thread(storage.guardar_config, f"ciudad:{chat_id}", cid)
+    await asyncio.to_thread(_guardar_ciudad, chat_id, cid)
     nombre = LUGARES[cid]["nombre"]
-    await query.edit_message_text(
-        f"✅ Ciudad configurada: *{nombre}*\n\n"
-        "Usa `/estado` para ver el aire ahora.\n"
-        "Te aviso si el PM2.5 o un incendio cercano se ponen feos.\n\n"
-        f"{_texto_comandos()}",
-        parse_mode=ParseMode.MARKDOWN,
-    )
+    texto = await asyncio.to_thread(_mensaje_ciudad_lista, nombre, cid)
+    await query.edit_message_text(texto, parse_mode=ParseMode.MARKDOWN)
 
 
 async def cmd_ciudad(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -275,10 +326,12 @@ async def cmd_ciudad(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         )
         return
 
-    await asyncio.to_thread(storage.guardar_config, f"ciudad:{chat_id}", nuevo)
+    await asyncio.to_thread(_guardar_ciudad, chat_id, nuevo)
+    nombre = LUGARES[nuevo]["nombre"]
+    extra = await asyncio.to_thread(_resumen_aire_breve, nuevo)
     await update.message.reply_text(
-        f"✅ Ciudad actualizada a *{LUGARES[nuevo]['nombre']}* (`{nuevo}`).\n"
-        "Tus comandos `/estado`, `/historial` y alertas usarán esta ciudad.",
+        f"✅ Ciudad actualizada a *{nombre}* (`{nuevo}`).\n{extra}\n\n"
+        "Tus comandos `/estado`, `/hoy` y alertas usarán esta ciudad.",
         parse_mode=ParseMode.MARKDOWN,
     )
 
@@ -325,6 +378,55 @@ async def cmd_estado(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     except Exception as exc:  # noqa: BLE001
         logger.exception("Error inesperado en /estado: %s", exc)
         texto = "❌ Error interno obteniendo los datos. Inténtalo de nuevo."
+
+    await update.message.reply_text(texto, parse_mode=ParseMode.MARKDOWN)
+
+
+async def cmd_hoy(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Resumen corto: aire en caché + focos FIRMS cerca."""
+    import notificador  # noqa: PLC0415
+
+    chat_id = str(update.effective_chat.id)
+    if not await asyncio.to_thread(ciudad_configurada, chat_id):
+        await update.message.reply_text(
+            "📍 Primero elige tu ciudad:",
+            reply_markup=_teclado_ciudades(),
+        )
+        return
+
+    lugar_id = await asyncio.to_thread(lugar_para_chat, chat_id)
+    nombre = LUGARES[lugar_id]["nombre"]
+    umbral = await asyncio.to_thread(umbral_para_chat, chat_id)
+
+    await update.message.reply_chat_action(action="typing")
+
+    def _armar() -> str:
+        bloque_aire = _resumen_aire_breve(lugar_id)
+        focos = notificador._obtener_focos(lugar_id) or []  # noqa: SLF001
+        cercanos = [
+            f for f in focos
+            if f.distancia_km <= 20.0 and f.es_significativo
+        ]
+        if cercanos:
+            bloque_fuego = (
+                f"🔥 *{len(cercanos)}* foco(s) a menos de 20 km "
+                f"(más cercano: *{cercanos[0].distancia_km:.1f} km*)."
+            )
+        else:
+            bloque_fuego = "🔥 Sin focos significativos cerca (últimas 48 h)."
+
+        return (
+            f"📋 *Hoy — {nombre}*\n\n"
+            f"{bloque_aire}\n\n"
+            f"{bloque_fuego}\n\n"
+            f"Umbral de alerta: *{umbral:.0f} µg/m³*"
+        )
+
+    try:
+        texto = await asyncio.to_thread(_armar)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Error en /hoy: %s", exc)
+        texto = "❌ No pude armar el resumen. Prueba `/estado`."
 
     await update.message.reply_text(texto, parse_mode=ParseMode.MARKDOWN)
 
@@ -469,6 +571,7 @@ def registrar(app: Application) -> None:
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("ciudad", cmd_ciudad))
     app.add_handler(CommandHandler("estado", cmd_estado))
+    app.add_handler(CommandHandler("hoy", cmd_hoy))
     app.add_handler(CommandHandler("umbral", cmd_umbral))
     app.add_handler(CommandHandler("historial", cmd_historial))
     app.add_handler(CommandHandler("ayuda", cmd_ayuda))
