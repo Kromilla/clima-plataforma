@@ -13,9 +13,9 @@ def _bbox(lat: float, lon: float, dlat: float = 0.15, dlon: float = 0.20) -> tup
     return (round(lon - dlon, 3), round(lat - dlat, 3), round(lon + dlon, 3), round(lat + dlat, 3))
 
 
-# (id, nombre, lat, lon). Santa Marta primero: es el default histórico del proyecto.
-# Se recortó a las principales áreas metropolitanas: las capitales remotas
-# (Leticia, Mitú, San Andrés…) daban timeout en Open-Meteo bajo la ráfaga de 32.
+# (id, nombre, lat, lon). Santa Marta primero: default histórico del proyecto.
+# Capitales remotas (Leticia, Mitú, Inírida, Puerto Carreño, San Andrés) quedan
+# fuera a propósito: en ráfagas grandes Open-Meteo timeout; poco tráfico esperado.
 _CIUDADES = [
     ("santa-marta", "Santa Marta", 11.2408, -74.1990),
     ("bogota", "Bogotá", 4.7110, -74.0721),
@@ -31,6 +31,17 @@ _CIUDADES = [
     ("villavicencio", "Villavicencio", 4.1420, -73.6266),
     ("pasto", "Pasto", 1.2136, -77.2811),
     ("monteria", "Montería", 8.7479, -75.8814),
+    ("armenia", "Armenia", 4.5339, -75.6811),
+    ("neiva", "Neiva", 2.9273, -75.2819),
+    ("popayan", "Popayán", 2.4448, -76.6147),
+    ("valledupar", "Valledupar", 10.4631, -73.2532),
+    ("sincelejo", "Sincelejo", 9.3047, -75.3978),
+    ("tunja", "Tunja", 5.5353, -73.3678),
+    ("riohacha", "Riohacha", 11.5444, -72.9072),
+    ("quibdo", "Quibdó", 5.6947, -76.6611),
+    ("yopal", "Yopal", 5.3378, -72.3958),
+    ("florencia", "Florencia", 1.6144, -75.6062),
+    ("arauca", "Arauca", 7.0762, -70.7105),
 ]
 
 LUGARES = {

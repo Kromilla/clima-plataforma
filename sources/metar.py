@@ -56,11 +56,13 @@ class EstacionMetar:
 # Altitudes verificadas contra la API de elevación de Open-Meteo (ciudad) y el
 # campo `elev` del propio METAR (estación).
 #
-# Ausentes a propósito — la estación NO representa a la ciudad:
+# Ausentes a propósito — la estación NO representa a la ciudad (o no hay ICAO):
 #   bucaramanga  SKBG  ciudad 969 m / estación 1187 m  (218 m)
 #   ibague       SKIB  ciudad 1233 m / estación 899 m  (334 m)
 #   pasto        SKPS  ciudad 2546 m / estación 1798 m (748 m)
-# Esas tres siguen con el modelo, que sí evalúa el punto exacto de la ciudad.
+#   armenia      SKAR  ciudad ~1550 m / estación ~1220 m (~330 m)
+#   tunja        sin aeropuerto cercano representativo
+# Esas siguen con el modelo, que sí evalúa el punto exacto de la ciudad.
 #
 # Medellín usa SKMD (Olaya Herrera, dentro de la ciudad), no SKRG (Rionegro):
 # Rionegro está a 2132 m contra los 1476 m de Medellín y marcaba ~6 °C menos.
@@ -76,6 +78,15 @@ ESTACIONES: dict[str, EstacionMetar] = {
     "manizales":     EstacionMetar("SKMZ", "Aeropuerto La Nubia", 2075, 2113, 6.6),
     "villavicencio": EstacionMetar("SKVV", "Aeropuerto Vanguardia", 421, 437, 2.4),
     "monteria":      EstacionMetar("SKMR", "Aeropuerto Los Garzones", 12, 18, 10.7),
+    "neiva":         EstacionMetar("SKNV", "Aeropuerto Benito Salas", 443, 442, 3.5),
+    "popayan":       EstacionMetar("SKPP", "Aeropuerto Guillermo León Valencia", 1733, 1737, 4.0),
+    "valledupar":    EstacionMetar("SKVP", "Aeropuerto Alfonso López", 138, 169, 5.5),
+    "sincelejo":     EstacionMetar("SKSR", "Aeropuerto Las Brujas", 128, 213, 15.0),
+    "riohacha":      EstacionMetar("SKRH", "Aeropuerto Almirante Padilla", 4, 5, 3.0),
+    "quibdo":        EstacionMetar("SKUI", "Aeropuerto El Caraño", 53, 43, 4.5),
+    "yopal":         EstacionMetar("SKYP", "Aeropuerto El Alcaraván", 340, 350, 3.0),
+    "florencia":     EstacionMetar("SKFL", "Aeropuerto Gustavo Artunduaga", 245, 242, 3.0),
+    "arauca":        EstacionMetar("SKUC", "Aeropuerto Santiago Pérez Quiroz", 128, 125, 2.5),
 }
 
 

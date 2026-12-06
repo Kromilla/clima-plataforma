@@ -21,18 +21,17 @@ from sources import metar
 # ── Regla de altitud ─────────────────────────────────────────────────────────
 
 def test_ciudades_con_estacion_representativa():
-    """Las 11 ciudades de la tabla tienen la estación validada por altitud."""
-    assert len(metar.ESTACIONES) == 11
+    """Cada entrada de la tabla tiene estación validada por altitud."""
+    assert len(metar.ESTACIONES) == 20
     for cid, est in metar.ESTACIONES.items():
         assert est.es_representativa, f"{cid} no debería estar en la tabla"
 
 
-@pytest.mark.parametrize("cid", ["pasto", "ibague", "bucaramanga"])
+@pytest.mark.parametrize("cid", ["pasto", "ibague", "bucaramanga", "armenia", "tunja"])
 def test_ciudades_sin_estacion_representativa_usan_modelo(cid):
     """
-    El aeropuerto de estas tres está a una altitud muy distinta de la ciudad
-    (Pasto: 748 m). Usar su estación daría varios grados de error, así que no
-    están en la tabla y el endpoint debe caer al modelo.
+    Aeropuerto a altitud distinta (Pasto 748 m, Armenia ~330 m) o sin ICAO
+    cercano (Tunja). Usar la estación daría error; caen al modelo.
     """
     assert cid not in metar.ESTACIONES
     assert metar.estacion_de({"_id": cid}) is None
