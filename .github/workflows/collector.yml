@@ -6,6 +6,7 @@ on:
   schedule:
     - cron: "*/20 * * * *"   # cada 20 min (los datos de las fuentes son horarios)
   workflow_dispatch: {}       # permite correrlo a mano desde la pestaña Actions
+  # Tras varios días sin corridas programadas, un push a main re-registra el cron.
 
 # Evita que dos ejecuciones se pisen si una tarda.
 concurrency:
