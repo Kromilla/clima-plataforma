@@ -359,12 +359,33 @@ def test_telegram_cmd_start_pide_ciudad_si_no_hay_config(monkeypatch, tmp_path):
     update.effective_chat.id = 7
     update.message.reply_text = AsyncMock()
     context = MagicMock()
+    context.args = []
 
     assert ciudad_configurada("7") is False
     asyncio.run(cmd_start(update, context))
     msg = update.message.reply_text.await_args[0][0]
     assert "Elige tu ciudad" in msg
     assert update.message.reply_text.await_args.kwargs.get("reply_markup") is not None
+
+
+def test_telegram_cmd_start_deep_link_configura_ciudad(monkeypatch, tmp_path):
+    import storage as st
+    from telegram_handlers import cmd_start, ciudad_configurada, lugar_para_chat
+
+    db = str(tmp_path / "tg_deeplink.db")
+    st.inicializar_bd(db)
+    monkeypatch.setattr(st, "_db_path", lambda: db)
+
+    update = MagicMock()
+    update.effective_chat.id = 88
+    update.message.reply_text = AsyncMock()
+    context = MagicMock()
+    context.args = ["bogota"]
+
+    asyncio.run(cmd_start(update, context))
+    assert ciudad_configurada("88") is True
+    assert lugar_para_chat("88") == "bogota"
+    assert "Bogotá" in update.message.reply_text.await_args[0][0]
 
 
 def test_telegram_callback_elige_ciudad(monkeypatch, tmp_path):

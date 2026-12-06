@@ -125,8 +125,14 @@ function BotonTema() {
 }
 
 function Sidebar({ abierto, cerrar }: { abierto: boolean; cerrar: () => void }) {
+  const { lugarId } = useLugar();
   const { datos: bot } = useFetch(() => fetchBotInfo(), [], { intervaloMs: 0 });
-  const urlBot = TELEGRAM_OVERRIDE || (bot?.disponible && bot.url ? bot.url : null);
+  const baseBot = TELEGRAM_OVERRIDE || (bot?.disponible && bot.url ? bot.url : null);
+  const urlBot = baseBot
+    ? (lugarId
+        ? `${baseBot}${baseBot.includes('?') ? '&' : '?'}start=${encodeURIComponent(lugarId)}`
+        : baseBot)
+    : null;
 
   return (
     <>
