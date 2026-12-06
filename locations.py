@@ -105,6 +105,35 @@ def ciudades_de_region(region_id: str) -> list[str]:
         return []
     return [cid for cid in datos["ciudades"] if cid in LUGARES]  # type: ignore[index]
 
+
+def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Distancia en km entre dos puntos WGS84."""
+    from math import asin, cos, radians, sin, sqrt
+
+    r = 6371.0
+    dlat = radians(lat2 - lat1)
+    dlon = radians(lon2 - lon1)
+    a = (
+        sin(dlat / 2) ** 2
+        + cos(radians(lat1)) * cos(radians(lat2)) * sin(dlon / 2) ** 2
+    )
+    return 2 * r * asin(sqrt(a))
+
+
+def lugar_mas_cercano(lat: float, lon: float) -> tuple[str, float]:
+    """
+    Id de la capital monitoreada más cercana y distancia en km.
+    Útil para GPS del navegador → ciudad del bot/dashboard.
+    """
+    mejor_id = DEFAULT_LUGAR
+    mejor_km = float("inf")
+    for cid, datos in LUGARES.items():
+        km = _haversine_km(lat, lon, float(datos["lat"]), float(datos["lon"]))
+        if km < mejor_km:
+            mejor_km = km
+            mejor_id = cid
+    return mejor_id, round(mejor_km, 1)
+
 # Vista nacional del mapa de incendios (FIRMS): recuadro que cubre todo el país.
 # El centro es el centroide aproximado del bbox, para encuadrar el mapa.
 COLOMBIA = {

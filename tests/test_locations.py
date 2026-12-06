@@ -1,7 +1,13 @@
 """Cobertura de ciudades monitoreadas."""
 from __future__ import annotations
 
-from locations import DEFAULT_LUGAR, LUGARES, REGIONES, ciudades_de_region
+from locations import (
+    DEFAULT_LUGAR,
+    LUGARES,
+    REGIONES,
+    ciudades_de_region,
+    lugar_mas_cercano,
+)
 from telegram_handlers import resolver_lugar
 
 
@@ -39,3 +45,15 @@ def test_cada_lugar_tiene_bbox_y_coords():
         assert "lat" in datos and "lon" in datos
         assert "bbox" in datos and len(datos["bbox"]) == 4
         assert datos["zona_electricidad"] == "CO"
+
+
+def test_lugar_mas_cercano_bogota():
+    cid, km = lugar_mas_cercano(4.71, -74.07)
+    assert cid == "bogota"
+    assert km < 5
+
+
+def test_lugar_mas_cercano_leticia():
+    cid, km = lugar_mas_cercano(-4.21, -69.94)
+    assert cid == "leticia"
+    assert km < 5

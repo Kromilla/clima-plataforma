@@ -37,7 +37,7 @@ import risk
 import storage
 import telegram_handlers
 from config import cfg
-from locations import COLOMBIA, DEFAULT_LUGAR, LUGARES
+from locations import COLOMBIA, DEFAULT_LUGAR, LUGARES, lugar_mas_cercano
 from sources import firms, metar, openmeteo_clima
 from sources.base import Lectura
 from sources.registry import FUENTES, lugar_efectivo, por_id
@@ -349,6 +349,23 @@ def listar_lugares():
     }
 
 
+@app.get("/api/lugares/cercano")
+def lugar_cercano(
+    lat: float = Query(..., ge=-90, le=90),
+    lon: float = Query(..., ge=-180, le=180),
+):
+    """Capital monitoreada más cercana a un punto GPS."""
+    cid, km = lugar_mas_cercano(lat, lon)
+    datos = LUGARES[cid]
+    return {
+        "id": cid,
+        "nombre": datos["nombre"],
+        "lat": datos["lat"],
+        "lon": datos["lon"],
+        "distancia_km": km,
+    }
+
+
 @app.get("/api/fuentes")
 def listar_fuentes():
     """Fuentes registradas y qué métrica produce cada una."""
@@ -429,19 +446,24 @@ def obtener_clima_ahora(
     `disponible: false` con el motivo.
 
     Si llegan `lat`/`lon` (geolocalización del navegador), se consulta ese punto
-    exacto en vez de una ciudad de la lista — así la pestaña sirve estés donde
-    estés, no solo en las 14 capitales monitoreadas.
+    exacto. Si Open-Meteo falla, se usa el respaldo de la capital más cercana.
     """
+    cercano_id: str | None = None
+    cercano_km: float | None = None
+
     if lat is not None and lon is not None:
         if not (-90 <= lat <= 90 and -180 <= lon <= 180):
             raise HTTPException(status_code=400, detail="Coordenadas fuera de rango")
         lugar = {"lat": lat, "lon": lon, "nombre": "Tu ubicación", "_id": "gps"}
         etiqueta = "Tu ubicación"
+        lugar_resp = "gps"
+        cercano_id, cercano_km = lugar_mas_cercano(lat, lon)
     else:
         _validar_lugar(lugar_id)
         lugar = LUGARES[lugar_id].copy()
         lugar["_id"] = lugar_id
         etiqueta = lugar["nombre"]
+        lugar_resp = lugar_id
 
     # Cascada, del dato más real al más estimado:
     #   1. Estación METAR del aeropuerto — medición física, si representa a la ciudad.
@@ -454,16 +476,30 @@ def obtener_clima_ahora(
         try:
             datos = openmeteo_clima.condiciones_actuales(lugar)
         except openmeteo_clima.ClimaActualError as exc:
-            # Para una ciudad monitoreada el collector ya guardó temp+humedad
-            # recientes: mejor ese dato real con su antigüedad que un error. Un
-            # punto GPS no tiene historial, así que ahí sí queda el mensaje.
-            respaldo = _clima_de_respaldo(lugar_id) if lat is None else None
+            # Ciudad monitoreada: caché del collector. GPS: caché de la capital cercana.
+            respaldo_id = lugar_id if lat is None else (cercano_id or DEFAULT_LUGAR)
+            respaldo = _clima_de_respaldo(respaldo_id)
             if respaldo is not None:
-                return {"disponible": True, "lugar_id": lugar_id, "etiqueta": etiqueta,
-                        "cacheado": True, **respaldo}
+                extra = {
+                    "disponible": True,
+                    "lugar_id": lugar_resp,
+                    "etiqueta": etiqueta,
+                    "cacheado": True,
+                    **respaldo,
+                }
+                if lat is not None and cercano_id:
+                    extra["lugar_cercano_id"] = cercano_id
+                    extra["lugar_cercano_km"] = cercano_km
+                    extra["lugar_cercano_nombre"] = LUGARES[cercano_id]["nombre"]
+                return extra
             return {"disponible": False, "mensaje": str(exc)}
 
-    return {"disponible": True, "lugar_id": lugar_id, "etiqueta": etiqueta, **datos}
+    out = {"disponible": True, "lugar_id": lugar_resp, "etiqueta": etiqueta, **datos}
+    if lat is not None and cercano_id:
+        out["lugar_cercano_id"] = cercano_id
+        out["lugar_cercano_km"] = cercano_km
+        out["lugar_cercano_nombre"] = LUGARES[cercano_id]["nombre"]
+    return out
 
 
 def _clima_de_respaldo(lugar_id: str) -> dict | None:
